@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -10,11 +10,16 @@ use crate::model::{LimitsEnvelope, ProviderError, ProviderLimits};
 use crate::settings::TraySettings;
 
 use super::provider_card::{build_provider_group, install_css, ExpansionState};
+use super::total_spend::{
+    build_total_spend_card, install_css as install_total_spend_css, SpendPeriodKind,
+    SpendPeriodState,
+};
 
 pub struct Dashboard {
     window: libadwaita::ApplicationWindow,
     content: gtk4::Box,
     expansion_state: ExpansionState,
+    spend_period_state: SpendPeriodState,
 }
 
 impl Dashboard {
@@ -26,6 +31,7 @@ impl Dashboard {
             .default_height(680)
             .build();
         install_css(&gtk4::prelude::WidgetExt::display(&window));
+        install_total_spend_css(&gtk4::prelude::WidgetExt::display(&window));
         window.connect_close_request(|window| {
             window.set_visible(false);
             glib::Propagation::Stop
@@ -63,6 +69,7 @@ impl Dashboard {
             window,
             content,
             expansion_state: Rc::new(RefCell::new(HashMap::new())),
+            spend_period_state: Rc::new(Cell::new(SpendPeriodKind::Today)),
         };
         dashboard.render_loading();
         dashboard
@@ -106,6 +113,12 @@ impl Dashboard {
             }
             return;
         };
+
+        if let Some(spend) = envelope.spend.as_ref() {
+            if let Some(card) = build_total_spend_card(spend, &self.spend_period_state) {
+                self.content.append(&card);
+            }
+        }
 
         for (provider_id, provider) in ordered_providers(&envelope.providers) {
             if settings.provider_enabled(provider_id) {
