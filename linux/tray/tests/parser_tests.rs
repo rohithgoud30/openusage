@@ -16,6 +16,11 @@ fn deserializes_every_provider_and_optional_shape() {
     assert_eq!(envelope.schema, "openusage.limits.v1");
     assert_eq!(envelope.providers.len(), 4);
     assert_eq!(envelope.errors.len(), 2);
+    assert_eq!(
+        envelope.errors[0].display_name.as_deref(),
+        Some("Antigravity")
+    );
+    assert!(envelope.errors[1].display_name.is_none());
 
     let claude = &envelope.providers["claude"];
     assert_eq!(claude.plan.as_deref(), Some("Team 5x"));

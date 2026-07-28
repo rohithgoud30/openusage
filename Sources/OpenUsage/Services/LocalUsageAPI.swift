@@ -19,6 +19,9 @@ enum LocalUsageAPI {
         /// Only descriptors explicitly opted into the stable limits contract.
         var limitDescriptors: [String: [WidgetDescriptor]] = [:]
         var errors: [String: String] = [:]
+        /// Backs optional error display names in `/v1/limits`, sourced from `WidgetRegistry.providers`
+        /// whether or not a provider has produced a snapshot.
+        var displayNames: [String: String] = [:]
         var generatedAt = Date()
 
         /// Every known card the request token names — an exact card id, or a family id naming all of

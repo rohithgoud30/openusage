@@ -18,7 +18,13 @@ enum LocalLimitsAPI {
             )
         }
         let errors = providerIDs.compactMap { providerID in
-            state.errors[providerID].map { WireError(providerID: providerID, message: $0) }
+            state.errors[providerID].map {
+                WireError(
+                    providerID: providerID,
+                    displayName: state.displayNames[providerID],
+                    message: $0
+                )
+            }
         }
         return encode(WireEnvelope(
             schema: schema,
@@ -43,10 +49,12 @@ enum LocalLimitsAPI {
 
     private struct WireError: Encodable {
         let providerID: String
+        let displayName: String?
         let message: String
 
         enum CodingKeys: String, CodingKey {
             case providerID = "providerId"
+            case displayName
             case message
         }
     }

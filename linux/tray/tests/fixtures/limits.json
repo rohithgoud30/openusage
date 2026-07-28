@@ -55,7 +55,7 @@
     }
   },
   "errors": [
-    { "providerId": "antigravity", "message": "Antigravity is unsupported on Linux: its credentials come from the macOS Keychain, which has no Linux equivalent." },
+    { "providerId": "antigravity", "displayName": "Antigravity", "message": "Antigravity is unsupported on Linux: its credentials come from the macOS Keychain, which has no Linux equivalent." },
     { "providerId": "cursor", "message": "Cursor is unsupported on Linux: its credentials come from the macOS Keychain, which has no Linux equivalent." }
   ]
 }

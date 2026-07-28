@@ -151,6 +151,11 @@ Wayland has no protocol for an application to grab a global shortcut on its own.
 implements the XDG `GlobalShortcuts` portal, the shell registers through it; otherwise it reports the
 environment as unsupported and you bind the shortcut in the compositor's own config. For Hyprland:
 
+The shell registers its connection with the portal's host app registry
+(`org.freedesktop.host.portal.Registry`) as `io.openusage.Tray`. The matching
+`io.openusage.Tray.desktop` entry must be discoverable through `$XDG_DATA_DIRS`, with its `Exec=`
+command available on `$PATH`.
+
 ```
 bind = SUPER, U, exec, openusage-tray --toggle
 ```

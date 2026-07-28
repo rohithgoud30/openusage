@@ -129,13 +129,22 @@ final class LocalLimitsAPITests: XCTestCase {
         XCTAssertEqual(LocalUsageAPI.respond(method: "GET", path: "/v1/limits/nope", state: state).status, 404)
 
         state.errors["codex"] = "Not logged in"
+        state.displayNames["codex"] = "Codex"
         let failed = LocalUsageAPI.respond(method: "GET", path: "/v1/limits/codex", state: state)
         let root = try json(failed.body)
         let errors = try XCTUnwrap(root["errors"] as? [[String: Any]])
         XCTAssertEqual(failed.status, 200)
         XCTAssertTrue((root["providers"] as? [String: Any])?.isEmpty == true)
         XCTAssertEqual(errors.first?["providerId"] as? String, "codex")
+        XCTAssertEqual(errors.first?["displayName"] as? String, "Codex")
         XCTAssertEqual(errors.first?["message"] as? String, "Not logged in")
+
+        state.knownIDs.insert("unknown")
+        state.errors["unknown"] = "Unavailable"
+        let unknown = LocalUsageAPI.respond(method: "GET", path: "/v1/limits/unknown", state: state)
+        let unknownRoot = try json(unknown.body)
+        let unknownErrors = try XCTUnwrap(unknownRoot["errors"] as? [[String: Any]])
+        XCTAssertNil(unknownErrors.first?["displayName"])
     }
 
     func testFlexibleConsumptionExportsUncappedValueWithoutInventingLimit() throws {

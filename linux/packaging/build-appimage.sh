@@ -48,12 +48,12 @@ install -m755 \
   "$REPO_ROOT/linux/tray/target/release/openusage-tray" \
   "$APPDIR/usr/bin/openusage-tray"
 install -m644 \
-  "$SCRIPT_DIR/openusage-tray.desktop" \
-  "$APPDIR/usr/share/applications/openusage-tray.desktop"
+  "$SCRIPT_DIR/io.openusage.Tray.desktop" \
+  "$APPDIR/usr/share/applications/io.openusage.Tray.desktop"
 install -m644 \
   "$REPO_ROOT/assets/AppIcon.icon/Assets/dashboard-3-line.svg" \
   "$APPDIR/usr/share/icons/hicolor/scalable/apps/openusage-tray.svg"
-cp "$SCRIPT_DIR/openusage-tray.desktop" "$APPDIR/openusage-tray.desktop"
+cp "$SCRIPT_DIR/io.openusage.Tray.desktop" "$APPDIR/io.openusage.Tray.desktop"
 cp \
   "$REPO_ROOT/assets/AppIcon.icon/Assets/dashboard-3-line.svg" \
   "$APPDIR/openusage-tray.svg"
@@ -89,6 +89,7 @@ cat >"$APPDIR/AppRun" <<'APP_RUN'
 set -euo pipefail
 APPDIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 export LD_LIBRARY_PATH="$APPDIR/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export PATH="$APPDIR/usr/bin${PATH:+:$PATH}"
 exec "$APPDIR/usr/bin/openusage-tray" "$@"
 APP_RUN
 chmod +x "$APPDIR/AppRun"

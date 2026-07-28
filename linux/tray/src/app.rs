@@ -17,7 +17,7 @@ use crate::tray::{OpenUsageTray, TrayAction};
 use crate::ui::dashboard::Dashboard;
 use crate::ui::settings_window::build_settings_window;
 
-const APPLICATION_ID: &str = "io.openusage.Tray";
+pub(crate) const APPLICATION_ID: &str = "io.openusage.Tray";
 
 #[derive(Default)]
 struct DataState {

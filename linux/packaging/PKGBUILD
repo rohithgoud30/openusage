@@ -33,8 +33,8 @@ package() {
     "$_repo_root/linux/tray/target/release/openusage-tray" \
     "$pkgdir/usr/bin/openusage-tray"
   install -Dm644 \
-    "$_repo_root/linux/packaging/openusage-tray.desktop" \
-    "$pkgdir/usr/share/applications/openusage-tray.desktop"
+    "$_repo_root/linux/packaging/io.openusage.Tray.desktop" \
+    "$pkgdir/usr/share/applications/io.openusage.Tray.desktop"
   install -Dm644 \
     "$_repo_root/assets/AppIcon.icon/Assets/dashboard-3-line.svg" \
     "$pkgdir/usr/share/icons/hicolor/scalable/apps/openusage-tray.svg"

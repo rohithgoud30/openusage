@@ -1,2 +1,7 @@
 /AppDir/
 /*.AppImage
+
+# makepkg byproducts
+/pkg/
+/src/
+*.pkg.tar.zst

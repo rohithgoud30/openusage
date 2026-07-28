@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use gtk4::prelude::*;
 use libadwaita::prelude::*;
 
-use crate::model::{LimitsEnvelope, ProviderLimits};
+use crate::model::{LimitsEnvelope, ProviderError, ProviderLimits};
 use crate::settings::TraySettings;
 
 use super::provider_card::build_provider_group;
@@ -110,7 +110,7 @@ impl Dashboard {
                 continue;
             }
             let group = libadwaita::PreferencesGroup::builder()
-                .title(display_provider_id(&error.provider_id))
+                .title(error_group_title(error))
                 .build();
             let row = libadwaita::ActionRow::builder()
                 .title("Unavailable")
@@ -152,6 +152,13 @@ fn provider_rank(provider_id: &str) -> usize {
     }
 }
 
+fn error_group_title(error: &ProviderError) -> String {
+    error
+        .display_name
+        .clone()
+        .unwrap_or_else(|| display_provider_id(&error.provider_id))
+}
+
 fn display_provider_id(provider_id: &str) -> String {
     let mut characters = provider_id.chars();
     match characters.next() {
@@ -163,5 +170,33 @@ fn display_provider_id(provider_id: &str) -> String {
 fn clear_box(container: &gtk4::Box) {
     while let Some(child) = container.first_child() {
         container.remove(&child);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::error_group_title;
+    use crate::model::ProviderError;
+
+    #[test]
+    fn error_group_title_prefers_provider_display_name() {
+        let error = ProviderError {
+            provider_id: "opencode".to_owned(),
+            display_name: Some("OpenCode".to_owned()),
+            message: "Not configured".to_owned(),
+        };
+
+        assert_eq!(error_group_title(&error), "OpenCode");
+    }
+
+    #[test]
+    fn error_group_title_honestly_falls_back_to_title_casing() {
+        let error = ProviderError {
+            provider_id: "opencode".to_owned(),
+            display_name: None,
+            message: "Not configured".to_owned(),
+        };
+
+        assert_eq!(error_group_title(&error), "Opencode");
     }
 }

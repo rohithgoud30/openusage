@@ -49,5 +49,7 @@ pub enum ResourceKind {
 #[serde(rename_all = "camelCase")]
 pub struct ProviderError {
     pub provider_id: String,
+    #[serde(default)]
+    pub display_name: Option<String>,
     pub message: String,
 }
