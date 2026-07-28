@@ -1,0 +1,87 @@
+name: Linux
+
+on:
+  push:
+    branches: [main, linux-port]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    name: Swift core (build + test)
+    runs-on: ubuntu-24.04
+    # The official Swift image pins the same 6.2 toolchain used for local development, so CI cannot
+    # drift from the developer's compiler.
+    container: swift:6.2
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Swift version
+        run: swift --version
+
+      - name: Build
+        run: swift build --build-tests
+
+      - name: Test
+        run: swift test
+
+      - name: Install jq
+        # The swift image ships neither jq nor python3, so the JSON assertion below needs one.
+        run: apt-get update && apt-get install -y --no-install-recommends jq
+
+      - name: CLI smoke test
+        # No provider credentials exist in CI, so the CLI must still emit well-formed JSON and exit
+        # cleanly rather than crashing. Warnings about missing credentials are expected (exit 4).
+        run: |
+          swift build -c release
+          set +e
+          OUTPUT=$(./.build/release/openusage 2>/dev/null)
+          STATUS=$?
+          set -e
+          echo "exit status: $STATUS"
+          printf '%s' "$OUTPUT" | jq -e '.schema == "openusage.limits.v1"' > /dev/null
+          echo "valid openusage.limits.v1 JSON"
+          if [ "$STATUS" -ne 0 ] && [ "$STATUS" -ne 4 ]; then
+            echo "unexpected exit status $STATUS" >&2
+            exit 1
+          fi
+
+  tray:
+    name: GTK4 tray shell
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install GTK4 and libadwaita development packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgtk-4-dev libadwaita-1-dev libsecret-1-dev libdbus-1-dev pkg-config
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: linux/tray
+
+      - name: Format
+        working-directory: linux/tray
+        run: cargo fmt --check
+
+      - name: Clippy
+        working-directory: linux/tray
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Build
+        working-directory: linux/tray
+        run: cargo build --release
+
+      - name: Test
+        working-directory: linux/tray
+        run: cargo test

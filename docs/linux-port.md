@@ -169,6 +169,10 @@ Both artifacts are built from `linux/packaging`:
 
 ## Continuous integration
 
-`.github/workflows/linux.yml` builds and tests the Swift core inside the `swift:6.2` image (the same
-toolchain used locally), smoke-tests the CLI's JSON output, and builds, formats, lints, and tests the
-tray shell.
+`.github/workflows/linux.yml` builds and tests the Swift core inside the `swift:6.2` image — the same
+toolchain used locally, so CI cannot drift from the developer's compiler and the build is proven on a
+clean machine rather than only against this host's library shims. It also smoke-tests that the CLI
+emits a valid `openusage.limits.v1` envelope with no credentials present, and formats, lints, builds,
+and tests the tray shell.
+
+There is no release or publishing automation: this fork builds and tests only.
