@@ -65,7 +65,19 @@ enum LocalLimitsAPI {
     private static func encode(_ value: some Encodable) -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        return (try? encoder.encode(value)) ?? Data(#"{"errors":[],"providers":{},"schema":"openusage.limits.v1"}"#.utf8)
+        do {
+            return try encoder.encode(value)
+        } catch {
+            // These structs are plain Codable values, so this is unreachable in practice. If it ever
+            // does happen, the old fallback returned an envelope with no providers and no errors —
+            // indistinguishable from a healthy machine with nothing to report, which would send the
+            // reader looking for a credential problem that does not exist. Say what actually broke.
+            AppLog.error(.localAPI, "limits envelope encoding failed: \(error)")
+            let message = "Could not encode the limits envelope: \(error.localizedDescription)"
+            let escaped = message.replacingOccurrences(of: "\\", with: "\\\\")
+                .replacingOccurrences(of: "\"", with: "\\\"")
+            return Data(#"{"errors":[{"message":"\#(escaped)","providerId":"openusage"}],"providers":{},"schema":"\#(schema)"}"#.utf8)
+        }
     }
 
     private struct WireEnvelope: Encodable {
