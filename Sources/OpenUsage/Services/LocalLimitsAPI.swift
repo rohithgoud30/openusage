@@ -14,6 +14,7 @@ enum LocalLimitsAPI {
             providers[providerID] = WireProvider(
                 snapshot: snapshot,
                 descriptors: descriptors,
+                links: state.links[providerID] ?? [],
                 generatedAt: state.generatedAt
             )
         }
@@ -22,7 +23,8 @@ enum LocalLimitsAPI {
                 WireError(
                     providerID: providerID,
                     displayName: state.displayNames[providerID],
-                    message: $0
+                    message: $0,
+                    links: (state.links[providerID] ?? []).map(WireLink.init)
                 )
             }
         }
@@ -118,11 +120,13 @@ enum LocalLimitsAPI {
         let providerID: String
         let displayName: String?
         let message: String
+        let links: [WireLink]
 
         enum CodingKeys: String, CodingKey {
             case providerID = "providerId"
             case displayName
             case message
+            case links
         }
     }
 
@@ -133,14 +137,28 @@ enum LocalLimitsAPI {
         let expiresAt: String
         let stale: Bool
         let resources: [String: WireResource]
+        let knownResources: [WireKnownResource]
+        let links: [WireLink]
+        let trend: [WireTrendPoint]?
 
-        init(snapshot: ProviderSnapshot, descriptors: [WidgetDescriptor], generatedAt: Date) {
+        init(
+            snapshot: ProviderSnapshot,
+            descriptors: [WidgetDescriptor],
+            links: [ProviderLink],
+            generatedAt: Date
+        ) {
             displayName = snapshot.displayName
             plan = snapshot.plan
             fetchedAt = OpenUsageISO8601.string(from: snapshot.refreshedAt)
             let expiry = snapshot.refreshedAt.addingTimeInterval(RefreshSetting.interval)
             expiresAt = OpenUsageISO8601.string(from: expiry)
             stale = generatedAt >= expiry
+            knownResources = descriptors.flatMap { descriptor in
+                descriptor.limitResources.map { resource in
+                    WireKnownResource(key: resource.key, title: descriptor.title, kind: resource.kind)
+                }
+            }
+            self.links = links.map(WireLink.init)
 
             var resources: [String: WireResource] = [:]
             for descriptor in descriptors {
@@ -152,7 +170,37 @@ enum LocalLimitsAPI {
                 }
             }
             self.resources = resources
+
+            let chartPoints = snapshot.lines.compactMap { line -> [MetricChartPoint]? in
+                guard case .chart(_, let points, _) = line else { return nil }
+                return points
+            }.first ?? []
+            let datedPoints = chartPoints.compactMap { point in
+                point.date.map { WireTrendPoint(date: $0, value: point.value) }
+            }
+            trend = datedPoints.isEmpty ? nil : datedPoints
         }
+    }
+
+    private struct WireKnownResource: Encodable {
+        let key: String
+        let title: String
+        let kind: LimitResourceDescriptor.Kind
+    }
+
+    private struct WireLink: Encodable {
+        let label: String
+        let url: String
+
+        init(_ link: ProviderLink) {
+            label = link.label
+            url = link.url
+        }
+    }
+
+    private struct WireTrendPoint: Encodable {
+        let date: String
+        let value: Double
     }
 
     private struct WireResource: Encodable {

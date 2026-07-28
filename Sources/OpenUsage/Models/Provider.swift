@@ -32,7 +32,7 @@ struct Provider: Identifiable, Hashable {
 }
 
 /// One external quick-link button on a provider card: a label and a URL opened in the default browser.
-struct ProviderLink: Hashable {
+struct ProviderLink: Hashable, Sendable {
     let label: String
     let url: String
 }

@@ -141,7 +141,8 @@ public struct UsageReader {
             snapshots: snapshots,
             limitDescriptors: registry.limitDescriptorsByProvider,
             errors: errors,
-            displayNames: Dictionary(uniqueKeysWithValues: registry.providers.map { ($0.id, $0.displayName) })
+            displayNames: Dictionary(uniqueKeysWithValues: registry.providers.map { ($0.id, $0.displayName) }),
+            links: Dictionary(uniqueKeysWithValues: registry.providers.map { ($0.id, $0.visibleLinks) })
         )
         .resolvingDisplayNames(accountTitles)
         let path = requestedToken.map { "/v1/limits/\($0)" } ?? "/v1/limits"

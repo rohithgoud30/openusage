@@ -39,6 +39,28 @@ also defines `503` for a busy transport.
       "fetchedAt": "2026-07-13T01:39:30.000Z",
       "expiresAt": "2026-07-13T01:44:30.000Z",
       "stale": false,
+      "knownResources": [
+        {
+          "key": "session",
+          "title": "Session",
+          "kind": "consumption"
+        },
+        {
+          "key": "weekly",
+          "title": "Weekly",
+          "kind": "consumption"
+        },
+        {
+          "key": "credits",
+          "title": "Extra Usage",
+          "kind": "balance"
+        },
+        {
+          "key": "creditValue",
+          "title": "Extra Usage",
+          "kind": "balance"
+        }
+      ],
       "resources": {
         "session": {
           "kind": "consumption",
@@ -55,7 +77,31 @@ also defines `503` for a busy transport.
           "unit": "credits",
           "available": 821
         }
-      }
+      },
+      "links": [
+        {
+          "label": "Status",
+          "url": "https://status.openai.com/"
+        },
+        {
+          "label": "Dashboard",
+          "url": "https://chatgpt.com/codex/settings/usage"
+        }
+      ],
+      "trend": [
+        {
+          "date": "2026-06-28",
+          "value": 0
+        },
+        {
+          "date": "2026-06-29",
+          "value": 838858
+        },
+        {
+          "date": "2026-06-30",
+          "value": 89301579
+        }
+      ]
     }
   },
   "spend": {
@@ -104,10 +150,20 @@ also defines `503` for a busy transport.
 `limit`, `remaining`, and a 0–1 `utilization`. Reset, window, expiry-list, and `estimated` fields
 appear only when supplied. Missing values are omitted rather than invented as zero.
 
+`knownResources` is the provider's full registered resource list in display order, whether or not each
+resource has a current value. A consumer can show `No data` when a known key is absent from `resources`.
+Multiple keys can share one title when the app combines them into one row.
+
+`links` contains the provider's safe HTTP(S) quick links and is always present, possibly as `[]`.
+`trend`, when present, contains the Usage Trend chart's dated raw token values in calendar order. It is
+omitted when the snapshot has no dated chart points; missing days inside a populated series remain
+explicit zero-valued points.
+
 `expiresAt` is five minutes after `fetchedAt`; `stale` says whether that instant has passed. Refresh
 failures appear in `errors` as
-`{"providerId":"…","displayName":"…","message":"…"}`. A last-good provider snapshot can remain
-available beside its error.
+`{"providerId":"…","displayName":"…","message":"…","links":[…]}`. Error links follow the same rules and
+are always present, including as `[]`, so a provider without a snapshot can still expose its quick
+links. A last-good provider snapshot can remain available beside its error.
 
 ### Spend
 
@@ -130,14 +186,17 @@ Only descriptor-backed scalars enter this contract:
 | Grok | `weekly` |
 | OpenCode | `session`, `weekly`, `monthly` |
 
-Charts, colors, subtitles, and layout stay out of `openusage.limits.v1`.
+`knownResources` lists all of these registered keys; `resources` contains only the keys with current
+values. Colors, subtitles, and layout stay out of `openusage.limits.v1`; the Usage Trend chart's dated
+points are included as `trend`.
 
 ## Legacy usage shape
 
 The retained `/v1/usage` serializer returns an array of provider snapshots with `providerId`,
 `displayName`, optional `plan`, `fetchedAt`, and type-tagged `lines`. Line types are `progress`,
-`text`, `badge`, and `barChart`. It exists for older integrations; new consumers should use the
-limits envelope.
+`text`, `badge`, and `barChart`. Bar-chart points include the optional stable `date` day key alongside
+their display label and value. It exists for older integrations; new consumers should use the limits
+envelope.
 
 ## Errors
 

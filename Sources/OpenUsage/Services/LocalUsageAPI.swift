@@ -22,6 +22,8 @@ enum LocalUsageAPI {
         /// Backs optional error display names in `/v1/limits`, sourced from `WidgetRegistry.providers`
         /// whether or not a provider has produced a snapshot.
         var displayNames: [String: String] = [:]
+        /// Per-provider quick links, including providers that currently have only an error entry.
+        var links: [String: [ProviderLink]] = [:]
         var generatedAt = Date()
 
         /// Every known card the request token names — an exact card id, or a family id naming all of

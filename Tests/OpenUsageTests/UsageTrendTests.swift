@@ -27,6 +27,9 @@ final class UsageTrendTests: XCTestCase {
         XCTAssertEqual(points.count, 31)
         XCTAssertEqual(points.first?.label, dayLabel(2026, 5, 22), "window starts 30 days before today")
         XCTAssertEqual(points.last?.label, dayLabel(2026, 6, 21), "window ends today")
+        XCTAssertEqual(points.first?.date, "2026-05-22")
+        XCTAssertEqual(points.last?.date, "2026-06-21")
+        XCTAssertEqual(Set(points.compactMap(\.date)).count, 31, "every point carries its stable day key")
         XCTAssertEqual(Set(points.map(\.label)).count, 31, "every day in the window is a distinct bar")
         // Labels are the app's month/day style ("Jun 21"), not the old hardcoded "6/21" — pinned without
         // a locale-specific literal: no slash, and a month name rather than a bare number.
@@ -133,6 +136,14 @@ final class UsageTrendTests: XCTestCase {
         let data = try JSONEncoder().encode(line)
         let decoded = try JSONDecoder().decode(MetricLine.self, from: data)
         XCTAssertEqual(decoded, line)
+    }
+
+    func testChartPointDecodesCachedShapeWithoutDate() async throws {
+        let data = Data(#"{"value":1500000,"label":"6/20","valueLabel":"1.5M tokens"}"#.utf8)
+        let decoded = try JSONDecoder().decode(MetricChartPoint.self, from: data)
+
+        XCTAssertEqual(decoded.value, 1_500_000)
+        XCTAssertNil(decoded.date)
     }
 
     func testUsageTrendDescriptorIsNotPinnable() async {

@@ -13,8 +13,13 @@ final class UsageReaderTests: XCTestCase {
         var refreshError: String?
         var refreshedAt = Date()
 
-        init(id: String = "stub") {
-            self.provider = Provider(id: id, displayName: id.capitalized, icon: .providerMark(id))
+        init(id: String = "stub", links: [ProviderLink] = []) {
+            self.provider = Provider(
+                id: id,
+                displayName: id.capitalized,
+                icon: .providerMark(id),
+                links: links
+            )
         }
 
         func hasLocalCredentials() async -> Bool { true }
@@ -131,5 +136,27 @@ final class UsageReaderTests: XCTestCase {
         XCTAssertEqual(result.warnings, ["stub: Not logged in"])
         XCTAssertEqual(errors.first?["providerId"] as? String, "stub")
         XCTAssertEqual(errors.first?["message"] as? String, "Not logged in")
+    }
+
+    func testReaderSerializesOnlyVisibleProviderLinks() async throws {
+        let provider = StubProvider(links: [
+            ProviderLink(label: " Status ", url: " https://status.example.com "),
+            ProviderLink(label: "", url: "https://empty-label.example.com"),
+            ProviderLink(label: "Local", url: "file:///tmp/dashboard"),
+            ProviderLink(label: "Dashboard", url: "http://dashboard.example.com")
+        ])
+
+        let result = try await UsageReader(userDefaults: defaults(), providers: [provider])
+            .read(providerID: "stub", force: true)
+        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: result.data) as? [String: Any])
+        let providers = try XCTUnwrap(root["providers"] as? [String: Any])
+        let stub = try XCTUnwrap(providers["stub"] as? [String: Any])
+        let links = try XCTUnwrap(stub["links"] as? [[String: Any]])
+
+        XCTAssertEqual(links.compactMap { $0["label"] as? String }, ["Status", "Dashboard"])
+        XCTAssertEqual(links.compactMap { $0["url"] as? String }, [
+            "https://status.example.com",
+            "http://dashboard.example.com"
+        ])
     }
 }
