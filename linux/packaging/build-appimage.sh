@@ -5,7 +5,8 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd -- "$SCRIPT_DIR/../.." && pwd)"
 APPDIR="$SCRIPT_DIR/AppDir"
 OUTPUT="$SCRIPT_DIR/OpenUsage-x86_64.AppImage"
-FALLBACK_APPIMAGETOOL="/tmp/claude-1000/-home-rohith-Developer-oss/79043824-fbe2-4f80-a492-92a8671e6f66/scratchpad/appimagetool"
+# Set APPIMAGETOOL to a downloaded appimagetool when it is not installed on PATH.
+FALLBACK_APPIMAGETOOL="${APPIMAGETOOL:-}"
 
 if [[ "$APPDIR" != "$SCRIPT_DIR/AppDir" ]]; then
   echo "Refusing to clean an unexpected AppDir path: $APPDIR" >&2
@@ -96,14 +97,19 @@ chmod +x "$APPDIR/AppRun"
 
 if command -v appimagetool >/dev/null 2>&1; then
   APPIMAGETOOL="$(command -v appimagetool)"
-elif [[ -x "$FALLBACK_APPIMAGETOOL" ]]; then
-  # CI/dev fallback supplied by the orchestrator; real systems should place
-  # appimagetool on PATH instead of relying on this temporary location.
+elif [[ -n "$FALLBACK_APPIMAGETOOL" && -x "$FALLBACK_APPIMAGETOOL" ]]; then
   APPIMAGETOOL="$FALLBACK_APPIMAGETOOL"
 else
-  echo "appimagetool was not found on PATH or at the CI/dev fallback path." >&2
+  echo "appimagetool not found. Install it on PATH, or set APPIMAGETOOL to its location." >&2
   exit 1
 fi
 
-ARCH=x86_64 "$APPIMAGETOOL" "$APPDIR" "$OUTPUT"
+# appimagetool is itself an AppImage and needs FUSE to self-mount. CI runners have no FUSE, so fall
+# back to extracting it — same output, just a slower start.
+TOOL_ARGS=()
+if ! ARCH=x86_64 "$APPIMAGETOOL" --version >/dev/null 2>&1; then
+  TOOL_ARGS+=(--appimage-extract-and-run)
+fi
+
+ARCH=x86_64 "$APPIMAGETOOL" "${TOOL_ARGS[@]}" "$APPDIR" "$OUTPUT"
 echo "Created $OUTPUT"
