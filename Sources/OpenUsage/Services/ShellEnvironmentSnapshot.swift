@@ -59,6 +59,7 @@ final class ShellEnvironmentSnapshotStore: @unchecked Sendable {
         guard let snapshot = try? JSONDecoder().decode(ShellEnvironmentSnapshot.self, from: data) else {
             AppLog.warn(.config, "shell-environment snapshot was undecodable; discarding it")
             defaults.removeObject(forKey: Self.storageKey)
+            defaults.flushToDisk()
             return nil
         }
         return snapshot
@@ -70,6 +71,7 @@ final class ShellEnvironmentSnapshotStore: @unchecked Sendable {
             return
         }
         defaults.set(data, forKey: Self.storageKey)
+        defaults.flushToDisk()
     }
 
     /// Wait (off-main, bounded by the capture's own subprocess timeout) for the login-shell capture

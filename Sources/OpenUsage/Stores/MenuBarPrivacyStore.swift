@@ -27,6 +27,7 @@ final class MenuBarPrivacyStore {
         didSet {
             guard hideUsageWhileScreenSharing != oldValue else { return }
             defaults.set(hideUsageWhileScreenSharing, forKey: Self.key)
+            defaults.flushToDisk()
             if hideUsageWhileScreenSharing {
                 startMonitoring()
             } else {

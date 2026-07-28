@@ -22,11 +22,13 @@ final class OnboardingStore {
         guard !isCustomizeHintPending else { return }
         isCustomizeHintPending = true
         defaults.set(true, forKey: Self.customizeHintPendingKey)
+        defaults.flushToDisk()
     }
 
     func dismissCustomizeHint() {
         guard isCustomizeHintPending else { return }
         isCustomizeHintPending = false
         defaults.set(false, forKey: Self.customizeHintPendingKey)
+        defaults.flushToDisk()
     }
 }

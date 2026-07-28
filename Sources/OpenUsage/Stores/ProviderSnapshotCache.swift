@@ -201,6 +201,7 @@ struct ProviderSnapshotCache {
         do {
             let data = try encoder.encode(payload)
             userDefaults.set(data, forKey: storageKey)
+            userDefaults.flushToDisk()
         } catch {
             AppLog.warn(.cache, "encode failed, snapshot not persisted: \(error.localizedDescription)")
         }

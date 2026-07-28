@@ -38,19 +38,26 @@ final class TelemetryStore {
         if let existing = defaults.string(forKey: Self.installIDKey) { return existing }
         let minted = UUID().uuidString
         defaults.set(minted, forKey: Self.installIDKey)
+        defaults.flushToDisk()
         return minted
     }
 
     /// Whether telemetry is enabled. Opt-out design: defaults to `true` when the user has never chosen.
     var enabled: Bool {
         get { defaults.bool(forKey: Self.enabledKey, default: true) }
-        set { defaults.set(newValue, forKey: Self.enabledKey) }
+        set {
+            defaults.set(newValue, forKey: Self.enabledKey)
+            defaults.flushToDisk()
+        }
     }
 
     /// The last local day on which `app_daily_active` was emitted (`yyyy-MM-dd`), or nil if never.
     var activeDay: String? {
         get { defaults.string(forKey: Self.activeDayKey) }
-        set { defaults.set(newValue, forKey: Self.activeDayKey) }
+        set {
+            defaults.set(newValue, forKey: Self.activeDayKey)
+            defaults.flushToDisk()
+        }
     }
 
     func providerCounters() -> [String: ProviderDailyCounter] {
@@ -64,5 +71,6 @@ final class TelemetryStore {
             return
         }
         defaults.set(data, forKey: Self.providerDaysKey)
+        defaults.flushToDisk()
     }
 }

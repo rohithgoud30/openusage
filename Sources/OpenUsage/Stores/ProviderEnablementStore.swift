@@ -79,6 +79,7 @@ final class ProviderEnablementStore {
             guard ids != enabledIDs else { return }
             enabledIDs = ids
             defaults.set(Array(ids), forKey: Self.enabledStorageKey)
+            defaults.flushToDisk()
         } else {
             let before = disabledIDs
             if enabled {
@@ -88,6 +89,7 @@ final class ProviderEnablementStore {
             }
             guard disabledIDs != before else { return }
             defaults.set(Array(disabledIDs), forKey: Self.disabledStorageKey)
+            defaults.flushToDisk()
         }
         // Clear the backoff BEFORE the wake notification, so the refresh it triggers actually probes the
         // just-enabled provider instead of skipping it as recently-failed.
@@ -108,6 +110,7 @@ final class ProviderEnablementStore {
         guard !new.isEmpty else { return [] }
         knownIDs.formUnion(new)
         defaults.set(Array(knownIDs), forKey: Self.knownStorageKey)
+        defaults.flushToDisk()
         return new
     }
 
@@ -117,6 +120,7 @@ final class ProviderEnablementStore {
         enabledIDs = ids
         disabledIDs = []
         defaults.set(Array(ids), forKey: Self.enabledStorageKey)
+        defaults.flushToDisk()
         guard changed else { return }
         for id in newlyEnabled.sorted() { onProviderEnabled?(id) }
         onChange?()

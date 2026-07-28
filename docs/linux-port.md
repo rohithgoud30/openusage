@@ -119,8 +119,10 @@ Each variable falls back to the standard default, and a relative value is ignore
 | Transient downloads | `$XDG_CACHE_HOME` | `~/.cache/openusage` |
 | Log files | `$XDG_STATE_HOME` | `~/.local/state/openusage` |
 
-Settings written through `UserDefaults` persist to `~/.config/openusage.plist`, because
-`Bundle.main.bundleIdentifier` is `nil` on Linux and the suite name is a fixed constant instead.
+Settings written through `UserDefaults` persist to `$XDG_CONFIG_HOME/openusage.plist` (falling back to
+`~/.config/openusage.plist`), because `Bundle.main.bundleIdentifier` is `nil` on Linux and the suite
+name is a fixed constant instead. OpenUsage flushes each preferences write synchronously so short-lived
+CLI runs leave their shared snapshot cache and other settings on disk before exiting.
 
 Launch at login uses [XDG autostart](https://specifications.freedesktop.org/autostart-spec/latest/):
 enabling it writes `$XDG_CONFIG_HOME/autostart/openusage.desktop`.

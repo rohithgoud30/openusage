@@ -18,17 +18,26 @@ final class NotificationSettingsStore {
 
     /// Alert the first time a metric drops under 10% remaining for the period.
     var underTenPercent: Bool {
-        didSet { defaults.set(underTenPercent, forKey: Self.underTenKey) }
+        didSet {
+            defaults.set(underTenPercent, forKey: Self.underTenKey)
+            defaults.flushToDisk()
+        }
     }
 
     /// Alert when pace worsens from healthy (blue) to close-to-limit (yellow).
     var healthyToClose: Bool {
-        didSet { defaults.set(healthyToClose, forKey: Self.healthyToCloseKey) }
+        didSet {
+            defaults.set(healthyToClose, forKey: Self.healthyToCloseKey)
+            defaults.flushToDisk()
+        }
     }
 
     /// Alert when pace worsens from close-to-limit (yellow) to running-out (red).
     var closeToRunningOut: Bool {
-        didSet { defaults.set(closeToRunningOut, forKey: Self.closeToRunningOutKey) }
+        didSet {
+            defaults.set(closeToRunningOut, forKey: Self.closeToRunningOutKey)
+            defaults.flushToDisk()
+        }
     }
 
     init(defaults: UserDefaults = .standard) {

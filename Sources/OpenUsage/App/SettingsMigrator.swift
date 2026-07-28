@@ -44,10 +44,13 @@ enum SettingsSchema {
                 let disabled = Set(defaults.stringArray(forKey: "openusage.disabledProviders.v1") ?? [])
                 let enabled = v2ProviderIDs.filter { !disabled.contains($0) }
                 defaults.set(enabled, forKey: "openusage.enabledProviders.v1")
+                defaults.flushToDisk()
                 defaults.removeObject(forKey: "openusage.disabledProviders.v1")
+                defaults.flushToDisk()
             }
             if defaults.stringArray(forKey: "openusage.knownProviders.v1") == nil {
                 defaults.set(v2ProviderIDs, forKey: "openusage.knownProviders.v1")
+                defaults.flushToDisk()
             }
         }
     ]
@@ -85,6 +88,7 @@ enum SettingsMigrator {
             version = stored
         } else if isFreshInstall(defaults: defaults, domainName: domainName) {
             defaults.set(current, forKey: schemaVersionKey)
+            defaults.flushToDisk()
             AppLog.info(.config, "fresh install — settings schema stamped at v\(current)")
             return current
         } else {
@@ -106,6 +110,7 @@ enum SettingsMigrator {
             }
             version = step.version
             defaults.set(version, forKey: schemaVersionKey)  // persist after EACH step (resumable cascade)
+            defaults.flushToDisk()
             AppLog.info(.config, "migrated settings to schema v\(version)")
         }
 
@@ -114,6 +119,7 @@ enum SettingsMigrator {
         if version < current {
             version = current
             defaults.set(current, forKey: schemaVersionKey)
+            defaults.flushToDisk()
         }
         return version
     }

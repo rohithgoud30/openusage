@@ -99,20 +99,29 @@ final class WidgetDataStore {
     /// Global meter style: whether every bounded tile (and the menu-bar value) renders as "used" or
     /// "left/remaining". Persisted so the choice survives relaunch; defaults to `.remaining`.
     var meterStyle: WidgetDisplayMode {
-        didSet { defaults.set(meterStyle.rawValue, forKey: Self.meterStyleKey) }
+        didSet {
+            defaults.set(meterStyle.rawValue, forKey: Self.meterStyleKey)
+            defaults.flushToDisk()
+        }
     }
 
     /// Global reset-countdown format: relative ("Resets in 4d 17h") or absolute ("Resets tomorrow at
     /// 9:00 AM"). Persisted across relaunch; defaults to `.relative`. Toggled by clicking a reset label.
     var resetDisplayMode: ResetDisplayMode {
-        didSet { defaults.set(resetDisplayMode.rawValue, forKey: Self.resetDisplayModeKey) }
+        didSet {
+            defaults.set(resetDisplayMode.rawValue, forKey: Self.resetDisplayModeKey)
+            defaults.flushToDisk()
+        }
     }
 
     /// Global "always show pacing" opt-in: when on, on-track rows surface their pace projection (the
     /// blue/healthy row gains its "~N% left at reset" copy + an even-pace tick, the amber tick switches
     /// to the same even-pace line). Persisted across relaunch; defaults to `false` (every row unchanged).
     var alwaysShowPacing: Bool {
-        didSet { defaults.set(alwaysShowPacing, forKey: Self.alwaysShowPacingKey) }
+        didSet {
+            defaults.set(alwaysShowPacing, forKey: Self.alwaysShowPacingKey)
+            defaults.flushToDisk()
+        }
     }
 
     init(

@@ -259,5 +259,6 @@ final class ProviderAccountsStore {
             return
         }
         defaults.set(data, forKey: Self.storageKey)
+        defaults.flushToDisk()
     }
 }

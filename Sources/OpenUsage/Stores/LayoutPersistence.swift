@@ -37,24 +37,32 @@ final class LayoutPersistence {
         encode(Array(value).sorted(), forKey: keys.seededDefaults)
     }
 
-    func savePins(_ value: Set<String>) { defaults.set(Array(value), forKey: keys.pins) }
+    func savePins(_ value: Set<String>) {
+        defaults.set(Array(value), forKey: keys.pins)
+        defaults.flushToDisk()
+    }
     func saveExpandedMetrics(_ value: Set<String>) {
         defaults.set(Array(value), forKey: keys.expandedMetrics)
+        defaults.flushToDisk()
     }
     func saveExpandOnEnable(_ value: Set<String>) {
         defaults.set(Array(value), forKey: keys.expandOnEnable)
+        defaults.flushToDisk()
     }
     func saveExpandedProviders(_ value: Set<String>) {
         defaults.set(Array(value), forKey: keys.expandedProviders)
+        defaults.flushToDisk()
     }
     func saveMenuBarStyle(_ value: MenuBarStyle) {
         defaults.set(value.rawValue, forKey: keys.menuBarStyle)
+        defaults.flushToDisk()
     }
 
     /// Fail loudly: a swallowed encode would silently lose a layout change with no signal.
     private func encode<T: Encodable>(_ value: T, forKey key: String) {
         do {
             defaults.set(try JSONEncoder().encode(value), forKey: key)
+            defaults.flushToDisk()
         } catch {
             AppLog.warn(.config, "failed to persist layout '\(key)': \(error.localizedDescription)")
         }
