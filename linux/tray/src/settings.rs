@@ -194,6 +194,15 @@ impl TraySettings {
                     .entry(metric_id.clone())
                     .or_default();
             }
+            for known in &provider.known_resources {
+                if matches!(known.key.as_str(), "creditValue" | "credits") {
+                    continue;
+                }
+                provider_settings
+                    .metrics
+                    .entry(known.key.clone())
+                    .or_default();
+            }
         }
     }
 
@@ -222,6 +231,7 @@ mod tests {
     use std::fs;
 
     use super::{Density, LogLevel, ResetTimes, Theme, TimeFormat, TraySettings, UsageDisplay};
+    use crate::model::LimitsEnvelope;
 
     #[test]
     fn defaults_are_preserved_for_an_empty_document() {
@@ -350,5 +360,50 @@ order = 7
         assert!(save_result.is_ok());
         assert_eq!(loaded.ok(), Some(settings));
         assert!(cleanup_result.is_ok());
+    }
+
+    #[test]
+    fn merge_envelope_seeds_known_missing_metrics_except_merged_credit_keys() {
+        let envelope: LimitsEnvelope = serde_json::from_str(
+            r#"{
+                "schema": "openusage.limits.v1",
+                "generatedAt": "2026-07-28T12:00:00Z",
+                "providers": {
+                    "codex": {
+                        "displayName": "Codex",
+                        "plan": null,
+                        "fetchedAt": "2026-07-28T12:00:00Z",
+                        "expiresAt": "2026-07-28T12:05:00Z",
+                        "stale": false,
+                        "knownResources": [
+                            {"key": "session", "title": "Session", "kind": "consumption"},
+                            {"key": "weekly", "title": "Weekly", "kind": "consumption"},
+                            {"key": "credits", "title": "Extra Usage", "kind": "balance"},
+                            {"key": "creditValue", "title": "Extra Usage", "kind": "balance"}
+                        ],
+                        "resources": {
+                            "weekly": {
+                                "kind": "consumption",
+                                "unit": "percent",
+                                "used": 5,
+                                "limit": 100
+                            }
+                        },
+                        "links": []
+                    }
+                },
+                "errors": []
+            }"#,
+        )
+        .unwrap_or_else(|error| panic!("settings merge envelope must parse: {error}"));
+        let mut settings = TraySettings::default();
+
+        settings.merge_envelope(&envelope);
+
+        let metrics = &settings.providers["codex"].metrics;
+        assert!(metrics.contains_key("session"));
+        assert!(metrics.contains_key("weekly"));
+        assert!(!metrics.contains_key("credits"));
+        assert!(!metrics.contains_key("creditValue"));
     }
 }

@@ -77,7 +77,10 @@ fn draw_meter(
     Ok(())
 }
 
-fn severity_color(widget: &gtk4::DrawingArea, meter_severity: MeterSeverity) -> gdk::RGBA {
+pub(super) fn severity_color(
+    widget: &gtk4::DrawingArea,
+    meter_severity: MeterSeverity,
+) -> gdk::RGBA {
     match meter_severity {
         MeterSeverity::Normal => named_color(
             widget,

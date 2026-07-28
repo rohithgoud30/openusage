@@ -52,7 +52,35 @@ pub struct ProviderLimits {
     pub fetched_at: String,
     pub expires_at: String,
     pub stale: bool,
+    #[serde(default)]
+    pub known_resources: Vec<KnownResource>,
     pub resources: BTreeMap<String, LimitResource>,
+    #[serde(default)]
+    pub links: Vec<ProviderLink>,
+    #[serde(default)]
+    pub trend: Option<Vec<TrendPoint>>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct KnownResource {
+    pub key: String,
+    pub title: String,
+    pub kind: ResourceKind,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderLink {
+    pub label: String,
+    pub url: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TrendPoint {
+    pub date: String,
+    pub value: f64,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
@@ -85,11 +113,13 @@ pub struct ProviderError {
     #[serde(default)]
     pub display_name: Option<String>,
     pub message: String,
+    #[serde(default)]
+    pub links: Vec<ProviderLink>,
 }
 
 #[cfg(test)]
 mod tests {
-    use super::LimitsEnvelope;
+    use super::{LimitsEnvelope, ResourceKind};
 
     fn parse_envelope(spend: &str) -> LimitsEnvelope {
         let json = format!(
@@ -208,5 +238,93 @@ mod tests {
                 .map(|period| period.providers.len()),
             Some(0)
         );
+    }
+
+    #[test]
+    fn deserializes_provider_metadata_and_error_links() {
+        let json = r#"{
+            "schema": "openusage.limits.v1",
+            "generatedAt": "2026-07-28T12:00:00Z",
+            "providers": {
+                "codex": {
+                    "displayName": "Codex",
+                    "plan": "Pro",
+                    "fetchedAt": "2026-07-28T12:00:00Z",
+                    "expiresAt": "2026-07-28T12:05:00Z",
+                    "stale": false,
+                    "knownResources": [
+                        {"key": "session", "title": "Session", "kind": "consumption"}
+                    ],
+                    "resources": {},
+                    "links": [
+                        {"label": "Dashboard", "url": "https://example.com/usage"}
+                    ],
+                    "trend": [
+                        {"date": "2026-07-28", "value": 42}
+                    ]
+                }
+            },
+            "errors": [
+                {
+                    "providerId": "opencode",
+                    "displayName": "OpenCode",
+                    "message": "Not configured",
+                    "links": [
+                        {"label": "Activity", "url": "https://example.com/activity"}
+                    ]
+                }
+            ]
+        }"#;
+
+        let envelope: LimitsEnvelope = serde_json::from_str(json)
+            .unwrap_or_else(|error| panic!("provider metadata envelope must parse: {error}"));
+        let provider = envelope
+            .providers
+            .get("codex")
+            .unwrap_or_else(|| panic!("codex provider is present"));
+        assert_eq!(provider.known_resources[0].key, "session");
+        assert_eq!(provider.known_resources[0].title, "Session");
+        assert_eq!(provider.known_resources[0].kind, ResourceKind::Consumption);
+        assert_eq!(provider.links[0].label, "Dashboard");
+        assert_eq!(provider.links[0].url, "https://example.com/usage");
+        let trend = provider
+            .trend
+            .as_ref()
+            .unwrap_or_else(|| panic!("trend is present"));
+        assert_eq!(trend[0].date, "2026-07-28");
+        assert_eq!(trend[0].value, 42.0);
+        assert_eq!(envelope.errors[0].links[0].label, "Activity");
+    }
+
+    #[test]
+    fn absent_provider_metadata_and_error_links_use_back_compatible_defaults() {
+        let json = r#"{
+            "schema": "openusage.limits.v1",
+            "generatedAt": "2026-07-28T12:00:00Z",
+            "providers": {
+                "codex": {
+                    "displayName": "Codex",
+                    "plan": null,
+                    "fetchedAt": "2026-07-28T12:00:00Z",
+                    "expiresAt": "2026-07-28T12:05:00Z",
+                    "stale": false,
+                    "resources": {}
+                }
+            },
+            "errors": [
+                {"providerId": "opencode", "message": "Not configured"}
+            ]
+        }"#;
+
+        let envelope: LimitsEnvelope = serde_json::from_str(json)
+            .unwrap_or_else(|error| panic!("legacy envelope must parse: {error}"));
+        let provider = envelope
+            .providers
+            .get("codex")
+            .unwrap_or_else(|| panic!("codex provider is present"));
+        assert!(provider.known_resources.is_empty());
+        assert!(provider.links.is_empty());
+        assert!(provider.trend.is_none());
+        assert!(envelope.errors[0].links.is_empty());
     }
 }

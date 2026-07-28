@@ -12,6 +12,7 @@ use crate::settings::{Density, TraySettings};
 
 use super::appearance;
 use super::provider_card::{build_provider_group, install_css, ExpansionState};
+use super::provider_links::build_provider_link_buttons;
 use super::total_spend::{
     build_total_spend_card, install_css as install_total_spend_css, SpendPeriodKind,
     SpendPeriodState, TotalSpendMetric, TotalSpendMetricState,
@@ -186,6 +187,10 @@ impl Dashboard {
                 .title("Unavailable")
                 .subtitle(&error.message)
                 .build();
+            if let Some(buttons) = build_provider_link_buttons(&error.links) {
+                buttons.set_valign(gtk4::Align::Center);
+                row.add_suffix(&buttons);
+            }
             group.add(&row);
             self.content.append(&group);
         }
@@ -301,6 +306,7 @@ mod tests {
             provider_id: "opencode".to_owned(),
             display_name: Some("OpenCode".to_owned()),
             message: "Not configured".to_owned(),
+            links: Vec::new(),
         };
 
         assert_eq!(error_group_title(&error), "OpenCode");
@@ -312,6 +318,7 @@ mod tests {
             provider_id: "opencode".to_owned(),
             display_name: None,
             message: "Not configured".to_owned(),
+            links: Vec::new(),
         };
 
         assert_eq!(error_group_title(&error), "Opencode");

@@ -14,8 +14,11 @@ use crate::tray::{display_key, format_value};
 
 use super::icons::provider_icon_texture;
 use super::meter::build_meter;
+use super::provider_links::build_provider_link_buttons;
+use super::provider_metrics::{has_extra_usage, partition_provider_metrics, ProviderMetric};
 use super::provider_special::{build_extra_usage_row, build_reset_availability};
 use super::provider_spend::append_spend_rows;
+use super::usage_trend::build_usage_trend_row;
 
 pub type ExpansionState = Rc<RefCell<HashMap<String, bool>>>;
 
@@ -67,30 +70,24 @@ pub fn build_provider_group(
 
     let credit_value = provider.resources.get("creditValue");
     let credits = provider.resources.get("credits");
-    let merge_extra_usage = credit_value.is_some() && credits.is_some();
-    let mut ordered_resources = provider
-        .resources
-        .iter()
-        .filter(|(resource_id, _)| {
-            !merge_extra_usage || !matches!(resource_id.as_str(), "creditValue" | "credits")
-        })
-        .collect::<Vec<_>>();
-    ordered_resources.sort_by(|(left_id, _), (right_id, _)| {
-        metric_order(settings, provider_id, left_id)
-            .cmp(&metric_order(settings, provider_id, right_id))
-            .then_with(|| left_id.cmp(right_id))
-    });
-    let (always_shown, on_demand): (Vec<_>, Vec<_>) = ordered_resources
-        .into_iter()
-        .partition(|(resource_id, _)| settings.metric_visible(provider_id, resource_id));
+    let (always_shown, on_demand) = partition_provider_metrics(provider_id, provider, settings);
 
     append_resource_rows(&card, &always_shown, false, settings);
+    let shows_trend = provider.trend.is_some();
+    if let Some(trend) = provider.trend.as_deref() {
+        if !always_shown.is_empty() {
+            card.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
+        }
+        card.append(&build_usage_trend_row(trend));
+    }
+
+    let merge_extra_usage = has_extra_usage(provider);
     let visible_credit_value =
         merge_extra_usage && settings.metric_visible(provider_id, "creditValue");
     let visible_credits = merge_extra_usage && settings.metric_visible(provider_id, "credits");
     let shows_extra_usage = visible_credit_value || visible_credits;
     if shows_extra_usage {
-        if !always_shown.is_empty() {
+        if !always_shown.is_empty() || shows_trend {
             card.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
         }
         card.append(&build_extra_usage_row(
@@ -108,7 +105,7 @@ pub fn build_provider_group(
         append_resource_rows(
             &on_demand_box,
             &on_demand,
-            !always_shown.is_empty() || shows_extra_usage,
+            !always_shown.is_empty() || shows_trend || shows_extra_usage,
             settings,
         );
         on_demand_box.set_visible(expanded);
@@ -125,8 +122,15 @@ pub fn build_provider_group(
             &card,
             provider_id,
             spend,
-            !always_shown.is_empty() || !on_demand.is_empty() || shows_extra_usage,
+            !always_shown.is_empty() || shows_trend || !on_demand.is_empty() || shows_extra_usage,
         );
+    }
+    if let Some(buttons) = build_provider_link_buttons(&provider.links) {
+        if card.first_child().is_some() {
+            card.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
+        }
+        buttons.add_css_class("provider-unbounded-row");
+        card.append(&buttons);
     }
 
     group.append(&card);
@@ -176,17 +180,32 @@ fn build_header(provider_id: &str, provider: &ProviderLimits, density: Density) 
 
 fn append_resource_rows(
     container: &gtk4::Box,
-    resources: &[(&String, &LimitResource)],
+    resources: &[ProviderMetric<'_>],
     mut needs_separator: bool,
     settings: &TraySettings,
 ) {
-    for (resource_id, resource) in resources {
+    for metric in resources {
         if needs_separator {
             container.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
         }
-        container.append(&build_resource_row(resource_id, resource, settings));
+        match metric {
+            ProviderMetric::Populated { key, resource } => {
+                container.append(&build_resource_row(key, resource, settings));
+            }
+            ProviderMetric::Missing { title, .. } => {
+                container.append(&build_no_data_row(title));
+            }
+        }
         needs_separator = true;
     }
+}
+
+fn build_no_data_row(title: &str) -> gtk4::Box {
+    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    row.add_css_class("provider-unbounded-row");
+    row.append(&left_label(title, true));
+    row.append(&right_label("— No data", true));
+    row
 }
 
 fn build_resource_row(
@@ -422,15 +441,6 @@ fn unbounded_value_text(resource: &LimitResource, usage_display: UsageDisplay) -
             Some(format_value(value, &resource.unit))
         }
     }
-}
-
-fn metric_order(settings: &TraySettings, provider_id: &str, metric_id: &str) -> u32 {
-    settings
-        .providers
-        .get(provider_id)
-        .and_then(|provider| provider.metrics.get(metric_id))
-        .and_then(|metric| metric.order)
-        .unwrap_or(u32::MAX)
 }
 
 fn unbounded_context(resource: &LimitResource, settings: &TraySettings) -> Option<String> {
