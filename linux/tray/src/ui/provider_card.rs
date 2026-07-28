@@ -6,14 +6,16 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use gtk4::gdk;
 use gtk4::prelude::*;
 
-use crate::model::{LimitResource, ProviderLimits, ResourceKind};
-use crate::pace::{expected_progress, pace_note, severity};
-use crate::rfc3339::{format_relative, format_reset_in, parse_rfc3339_utc};
-use crate::settings::TraySettings;
+use crate::model::{LimitResource, ProviderLimits, ResourceKind, SpendEnvelope};
+use crate::pace::{expected_progress, pace_note, severity, MeterSeverity};
+use crate::rfc3339::{format_relative, format_reset, parse_rfc3339_utc};
+use crate::settings::{Density, TraySettings, UsageDisplay};
 use crate::tray::{display_key, format_value};
 
 use super::icons::provider_icon_texture;
 use super::meter::build_meter;
+use super::provider_special::{build_extra_usage_row, build_reset_availability};
+use super::provider_spend::append_spend_rows;
 
 pub type ExpansionState = Rc<RefCell<HashMap<String, bool>>>;
 
@@ -45,22 +47,57 @@ pub fn install_css(display: &gdk::Display) {
 pub fn build_provider_group(
     provider_id: &str,
     provider: &ProviderLimits,
+    spend: Option<&SpendEnvelope>,
     settings: &TraySettings,
     expansion_state: &ExpansionState,
 ) -> gtk4::Box {
-    let group = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
-    group.append(&build_header(provider_id, provider));
+    let group = gtk4::Box::new(
+        gtk4::Orientation::Vertical,
+        match settings.density {
+            Density::Compact => 2,
+            Density::Comfortable => 4,
+        },
+    );
+    group.add_css_class("provider-group");
+    group.append(&build_header(provider_id, provider, settings.density));
 
     let card = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     card.add_css_class("card");
     card.add_css_class("provider-metrics-card");
 
-    let (always_shown, on_demand): (Vec<_>, Vec<_>) = provider
+    let credit_value = provider.resources.get("creditValue");
+    let credits = provider.resources.get("credits");
+    let merge_extra_usage = credit_value.is_some() && credits.is_some();
+    let mut ordered_resources = provider
         .resources
         .iter()
+        .filter(|(resource_id, _)| {
+            !merge_extra_usage || !matches!(resource_id.as_str(), "creditValue" | "credits")
+        })
+        .collect::<Vec<_>>();
+    ordered_resources.sort_by(|(left_id, _), (right_id, _)| {
+        metric_order(settings, provider_id, left_id)
+            .cmp(&metric_order(settings, provider_id, right_id))
+            .then_with(|| left_id.cmp(right_id))
+    });
+    let (always_shown, on_demand): (Vec<_>, Vec<_>) = ordered_resources
+        .into_iter()
         .partition(|(resource_id, _)| settings.metric_visible(provider_id, resource_id));
 
-    append_resource_rows(&card, &always_shown, false);
+    append_resource_rows(&card, &always_shown, false, settings);
+    let visible_credit_value =
+        merge_extra_usage && settings.metric_visible(provider_id, "creditValue");
+    let visible_credits = merge_extra_usage && settings.metric_visible(provider_id, "credits");
+    let shows_extra_usage = visible_credit_value || visible_credits;
+    if shows_extra_usage {
+        if !always_shown.is_empty() {
+            card.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
+        }
+        card.append(&build_extra_usage_row(
+            visible_credit_value.then_some(credit_value).flatten(),
+            visible_credits.then_some(credits).flatten(),
+        ));
+    }
     if !on_demand.is_empty() {
         let expanded = expansion_state
             .borrow()
@@ -68,7 +105,12 @@ pub fn build_provider_group(
             .copied()
             .unwrap_or(false);
         let on_demand_box = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-        append_resource_rows(&on_demand_box, &on_demand, !always_shown.is_empty());
+        append_resource_rows(
+            &on_demand_box,
+            &on_demand,
+            !always_shown.is_empty() || shows_extra_usage,
+            settings,
+        );
         on_demand_box.set_visible(expanded);
         card.append(&on_demand_box);
         card.append(&build_chevron(
@@ -78,15 +120,37 @@ pub fn build_provider_group(
             expansion_state,
         ));
     }
+    if let Some(spend) = spend {
+        append_spend_rows(
+            &card,
+            provider_id,
+            spend,
+            !always_shown.is_empty() || !on_demand.is_empty() || shows_extra_usage,
+        );
+    }
 
     group.append(&card);
     group
 }
 
-fn build_header(provider_id: &str, provider: &ProviderLimits) -> gtk4::Box {
+fn build_header(provider_id: &str, provider: &ProviderLimits, density: Density) -> gtk4::Box {
     let header = gtk4::Box::new(gtk4::Orientation::Horizontal, 7);
+    header.add_css_class("provider-header");
     header.set_margin_start(8);
     header.set_margin_end(8);
+
+    if let Some(texture) = provider_icon_texture(provider_id) {
+        let icon = gtk4::Picture::for_paintable(&texture);
+        icon.set_alternative_text(Some(&format!("{} icon", provider.display_name)));
+        icon.set_content_fit(gtk4::ContentFit::Contain);
+        let icon_size = match density {
+            Density::Compact => 14,
+            Density::Comfortable => 16,
+        };
+        icon.set_size_request(icon_size, icon_size);
+        icon.set_can_shrink(true);
+        header.append(&icon);
+    }
 
     let name = gtk4::Label::new(Some(&provider.display_name));
     name.add_css_class("heading");
@@ -96,6 +160,7 @@ fn build_header(provider_id: &str, provider: &ProviderLimits) -> gtk4::Box {
     if let Some(plan) = provider.plan.as_deref() {
         let plan = gtk4::Label::new(Some(plan));
         plan.add_css_class("dim-label");
+        plan.add_css_class("provider-plan");
         plan.set_xalign(0.0);
         header.append(&plan);
     }
@@ -106,18 +171,6 @@ fn build_header(provider_id: &str, provider: &ProviderLimits) -> gtk4::Box {
         header.append(&stale);
     }
 
-    let spacer = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
-    spacer.set_hexpand(true);
-    header.append(&spacer);
-
-    if let Some(texture) = provider_icon_texture(provider_id) {
-        let icon = gtk4::Picture::for_paintable(&texture);
-        icon.set_alternative_text(Some(&format!("{} icon", provider.display_name)));
-        icon.set_content_fit(gtk4::ContentFit::Contain);
-        icon.set_size_request(24, 24);
-        icon.set_can_shrink(true);
-        header.append(&icon);
-    }
     header
 }
 
@@ -125,28 +178,37 @@ fn append_resource_rows(
     container: &gtk4::Box,
     resources: &[(&String, &LimitResource)],
     mut needs_separator: bool,
+    settings: &TraySettings,
 ) {
     for (resource_id, resource) in resources {
         if needs_separator {
             container.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
         }
-        container.append(&build_resource_row(resource_id, resource));
+        container.append(&build_resource_row(resource_id, resource, settings));
         needs_separator = true;
     }
 }
 
-fn build_resource_row(resource_id: &str, resource: &LimitResource) -> gtk4::Box {
+fn build_resource_row(
+    resource_id: &str,
+    resource: &LimitResource,
+    settings: &TraySettings,
+) -> gtk4::Box {
     match resource.kind {
         ResourceKind::Consumption if resource.limit.is_some() => {
-            build_bounded_row(resource_id, resource)
+            build_bounded_row(resource_id, resource, settings)
         }
         ResourceKind::Consumption | ResourceKind::Balance => {
-            build_unbounded_row(resource_id, resource)
+            build_unbounded_row(resource_id, resource, settings)
         }
     }
 }
 
-fn build_bounded_row(resource_id: &str, resource: &LimitResource) -> gtk4::Box {
+fn build_bounded_row(
+    resource_id: &str,
+    resource: &LimitResource,
+    settings: &TraySettings,
+) -> gtk4::Box {
     let row = gtk4::Box::new(gtk4::Orientation::Vertical, 7);
     row.add_css_class("provider-metric-row");
 
@@ -159,19 +221,6 @@ fn build_bounded_row(resource_id: &str, resource: &LimitResource) -> gtk4::Box {
 
     let label_line = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     label_line.append(&left_label(&display_key(resource_id), true));
-    if let (Some(used), Some(reset_epoch), Some(window_seconds)) =
-        (resource.used, reset_epoch, resource.window_seconds)
-    {
-        if let Some(note) = pace_note(used, limit, reset_epoch, window_seconds, now) {
-            label_line.append(&right_label(&note, true));
-        }
-    }
-    row.append(&label_line);
-
-    let amount_left = remaining_amount(resource, limit);
-    let fill_fraction = amount_left
-        .filter(|_| limit > 0.0)
-        .map(|amount| (amount / limit).clamp(0.0, 1.0));
     let meter_severity = severity(
         resource.used,
         resource.limit,
@@ -179,14 +228,29 @@ fn build_bounded_row(resource_id: &str, resource: &LimitResource) -> gtk4::Box {
         resource.window_seconds,
         now,
     );
+    if let (Some(used), Some(reset_epoch), Some(window_seconds)) =
+        (resource.used, reset_epoch, resource.window_seconds)
+    {
+        if should_show_pace_note(meter_severity, settings.always_show_pacing) {
+            if let Some(note) = pace_note(used, limit, reset_epoch, window_seconds, now) {
+                label_line.append(&right_label(&note, true));
+            }
+        }
+    }
+    row.append(&label_line);
+
+    let fill_fraction = meter_fill_fraction(resource, settings.usage_display);
     let marker_fraction = reset_epoch
         .zip(resource.window_seconds)
         .and_then(|(reset, window)| expected_progress(reset, window, now))
-        .map(|expected| 1.0 - expected);
+        .map(|expected| match settings.usage_display {
+            UsageDisplay::Remaining => 1.0 - expected,
+            UsageDisplay::Used => expected,
+        });
     row.append(&build_meter(fill_fraction, meter_severity, marker_fraction));
 
     let primary_line = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
-    if let Some(left_text) = bounded_left_text(resource) {
+    if let Some(left_text) = bounded_left_text(resource, settings.usage_display) {
         primary_line.append(&left_label(&left_text, false));
     } else {
         let spacer = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
@@ -194,26 +258,37 @@ fn build_bounded_row(resource_id: &str, resource: &LimitResource) -> gtk4::Box {
         primary_line.append(&spacer);
     }
     if let Some(reset_epoch) = reset_epoch {
-        primary_line.append(&right_label(&format_reset_in(reset_epoch, now), true));
+        primary_line.append(&right_label(
+            &format_reset(reset_epoch, now, settings.reset_times, settings.time_format),
+            true,
+        ));
     }
     row.append(&primary_line);
     row
 }
 
-fn build_unbounded_row(resource_id: &str, resource: &LimitResource) -> gtk4::Box {
+fn build_unbounded_row(
+    resource_id: &str,
+    resource: &LimitResource,
+    settings: &TraySettings,
+) -> gtk4::Box {
     let row = gtk4::Box::new(gtk4::Orientation::Vertical, 3);
     row.add_css_class("provider-unbounded-row");
 
     let value_line = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     value_line.append(&left_label(&display_key(resource_id), true));
-    let value = unbounded_value_text(resource);
-    if let Some(value) = value.as_deref() {
+    let value = unbounded_value_text(resource, settings.usage_display);
+    if resource.unit == "resets" {
+        if let Some(available) = resource.available {
+            value_line.append(&build_reset_availability(available));
+        }
+    } else if let Some(value) = value.as_deref() {
         value_line.append(&right_label(value, false));
     }
     row.append(&value_line);
 
     if value.is_some() {
-        if let Some(context) = unbounded_context(resource) {
+        if let Some(context) = unbounded_context(resource, settings) {
             let context_label = right_label(&context, true);
             context_label.add_css_class("caption");
             row.append(&context_label);
@@ -295,25 +370,70 @@ fn remaining_amount(resource: &LimitResource, limit: f64) -> Option<f64> {
         .map(|remaining| remaining.max(0.0))
 }
 
-fn bounded_left_text(resource: &LimitResource) -> Option<String> {
+fn bounded_left_text(resource: &LimitResource, usage_display: UsageDisplay) -> Option<String> {
     let limit = resource.limit?;
-    let amount = remaining_amount(resource, limit)?;
+    let (amount, suffix) = match usage_display {
+        UsageDisplay::Remaining => (remaining_amount(resource, limit)?, "left"),
+        UsageDisplay::Used => (resource.used?, "used"),
+    };
     Some(format!(
-        "{} left",
+        "{} {suffix}",
         format_value(amount, &resource.unit).trim_end()
     ))
 }
 
-fn unbounded_value_text(resource: &LimitResource) -> Option<String> {
-    let value = resource.available.or(resource.used)?;
-    let formatted = format_value(value, &resource.unit);
+fn meter_fill_fraction(resource: &LimitResource, usage_display: UsageDisplay) -> Option<f64> {
+    let limit = resource.limit.filter(|limit| *limit > 0.0)?;
+    let amount = match usage_display {
+        UsageDisplay::Remaining => remaining_amount(resource, limit)?,
+        UsageDisplay::Used => resource.used?,
+    };
+    Some((amount / limit).clamp(0.0, 1.0))
+}
+
+fn should_show_pace_note(meter_severity: Option<MeterSeverity>, always_show_pacing: bool) -> bool {
+    always_show_pacing
+        || matches!(
+            meter_severity,
+            Some(MeterSeverity::Warning | MeterSeverity::Critical)
+        )
+}
+
+fn unbounded_value_text(resource: &LimitResource, usage_display: UsageDisplay) -> Option<String> {
     match resource.kind {
-        ResourceKind::Consumption => Some(format!("{} left", formatted.trim_end())),
-        ResourceKind::Balance => Some(formatted),
+        ResourceKind::Consumption => {
+            let (value, suffix) = match usage_display {
+                UsageDisplay::Remaining => (
+                    resource
+                        .available
+                        .or(resource.remaining)
+                        .or(resource.used)?,
+                    "left",
+                ),
+                UsageDisplay::Used => (resource.used?, "used"),
+            };
+            Some(format!(
+                "{} {suffix}",
+                format_value(value, &resource.unit).trim_end()
+            ))
+        }
+        ResourceKind::Balance => {
+            let value = resource.available.or(resource.used)?;
+            Some(format_value(value, &resource.unit))
+        }
     }
 }
 
-fn unbounded_context(resource: &LimitResource) -> Option<String> {
+fn metric_order(settings: &TraySettings, provider_id: &str, metric_id: &str) -> u32 {
+    settings
+        .providers
+        .get(provider_id)
+        .and_then(|provider| provider.metrics.get(metric_id))
+        .and_then(|metric| metric.order)
+        .unwrap_or(u32::MAX)
+}
+
+fn unbounded_context(resource: &LimitResource, settings: &TraySettings) -> Option<String> {
     let mut context = Vec::new();
     if resource.estimated == Some(true) {
         context.push("Estimated".to_owned());
@@ -324,7 +444,15 @@ fn unbounded_context(resource: &LimitResource) -> Option<String> {
             .filter_map(|value| parse_timestamp_or_log(value))
             .min()
     }) {
-        context.push(format_relative(soonest, now_epoch_seconds()));
+        context.push(match settings.reset_times {
+            crate::settings::ResetTimes::Countdown => format_relative(soonest, now_epoch_seconds()),
+            crate::settings::ResetTimes::ExactTime => format_reset(
+                soonest,
+                now_epoch_seconds(),
+                settings.reset_times,
+                settings.time_format,
+            ),
+        });
     }
     (!context.is_empty()).then(|| context.join(" · "))
 }
@@ -347,60 +475,4 @@ fn now_epoch_seconds() -> i64 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{bounded_left_text, unbounded_value_text};
-    use crate::model::{LimitResource, ResourceKind};
-
-    #[test]
-    fn bounded_metrics_are_formatted_as_amount_left() {
-        let percent = resource(ResourceKind::Consumption, "percent");
-        assert_eq!(bounded_left_text(&percent).as_deref(), Some("36% left"));
-
-        let mut money = resource(ResourceKind::Consumption, "usd");
-        money.limit = Some(500.0);
-        money.used = Some(120.0);
-        money.remaining = None;
-        assert_eq!(bounded_left_text(&money).as_deref(), Some("$380 left"));
-
-        let mut count = resource(ResourceKind::Consumption, "");
-        count.limit = Some(100.0);
-        count.used = Some(17.0);
-        count.remaining = None;
-        assert_eq!(bounded_left_text(&count).as_deref(), Some("83 left"));
-    }
-
-    #[test]
-    fn unbounded_consumption_is_left_but_balance_is_not() {
-        let mut consumption = resource(ResourceKind::Consumption, "credits");
-        consumption.limit = None;
-        consumption.remaining = None;
-        consumption.used = Some(1_503.0);
-        assert_eq!(
-            unbounded_value_text(&consumption).as_deref(),
-            Some("1503 credits left")
-        );
-
-        let mut balance = resource(ResourceKind::Balance, "usd");
-        balance.limit = None;
-        balance.remaining = None;
-        balance.used = None;
-        balance.available = Some(4.92);
-        assert_eq!(unbounded_value_text(&balance).as_deref(), Some("$4.92"));
-    }
-
-    fn resource(kind: ResourceKind, unit: &str) -> LimitResource {
-        LimitResource {
-            kind,
-            unit: unit.to_owned(),
-            used: Some(64.0),
-            available: None,
-            limit: Some(100.0),
-            remaining: Some(36.0),
-            utilization: Some(0.64),
-            resets_at: None,
-            window_seconds: None,
-            expires_at: None,
-            estimated: None,
-        }
-    }
-}
+mod tests;

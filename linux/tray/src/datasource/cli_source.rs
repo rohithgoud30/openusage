@@ -6,7 +6,9 @@ use std::process::{Command, Output};
 use anyhow::{bail, Context, Result};
 
 use super::LimitsSource;
+use crate::logging;
 use crate::model::LimitsEnvelope;
+use crate::settings::LogLevel;
 
 pub struct CliLimitsSource;
 
@@ -84,7 +86,7 @@ impl LimitsSource for CliLimitsSource {
                 envelope.schema
             );
         }
-        if !output.status.success() {
+        if !output.status.success() && logging::enabled(LogLevel::Warn) {
             eprintln!(
                 "openusage CLI exited with {}, but its limits envelope was usable",
                 exit_description(&output)

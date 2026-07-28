@@ -8,10 +8,73 @@ use serde::{Deserialize, Serialize};
 use crate::model::LimitsEnvelope;
 use crate::xdg;
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, Eq, PartialEq)]
+#[serde(rename_all = "kebab-case")]
+pub enum Theme {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, Eq, PartialEq)]
+#[serde(rename_all = "kebab-case")]
+pub enum Density {
+    Compact,
+    #[default]
+    Comfortable,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, Eq, PartialEq)]
+#[serde(rename_all = "kebab-case")]
+pub enum UsageDisplay {
+    #[default]
+    Remaining,
+    Used,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, Eq, PartialEq)]
+#[serde(rename_all = "kebab-case")]
+pub enum TimeFormat {
+    TwelveHour,
+    TwentyFourHour,
+    #[default]
+    System,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, Eq, PartialEq)]
+#[serde(rename_all = "kebab-case")]
+pub enum ResetTimes {
+    #[default]
+    Countdown,
+    ExactTime,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, Eq, Ord, PartialEq, PartialOrd)]
+#[serde(rename_all = "kebab-case")]
+pub enum LogLevel {
+    Error,
+    Warn,
+    #[default]
+    Info,
+    Debug,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(default)]
 pub struct TraySettings {
     pub refresh_interval_secs: u64,
+    pub theme: Theme,
+    pub density: Density,
+    pub usage_display: UsageDisplay,
+    pub always_show_pacing: bool,
+    pub show_total_spend: bool,
+    pub time_format: TimeFormat,
+    pub reset_times: ResetTimes,
+    pub notify_almost_out: bool,
+    pub notify_cutting_it_close: bool,
+    pub notify_will_run_out: bool,
+    pub log_level: LogLevel,
     pub providers: BTreeMap<String, ProviderSettings>,
 }
 
@@ -19,6 +82,17 @@ impl Default for TraySettings {
     fn default() -> Self {
         Self {
             refresh_interval_secs: 300,
+            theme: Theme::System,
+            density: Density::Comfortable,
+            usage_display: UsageDisplay::Remaining,
+            always_show_pacing: false,
+            show_total_spend: true,
+            time_format: TimeFormat::System,
+            reset_times: ResetTimes::Countdown,
+            notify_almost_out: false,
+            notify_cutting_it_close: false,
+            notify_will_run_out: false,
+            log_level: LogLevel::Info,
             providers: BTreeMap::new(),
         }
     }
@@ -51,6 +125,7 @@ impl ProviderSettings {
 pub struct MetricSettings {
     pub visible: bool,
     pub pinned: bool,
+    pub order: Option<u32>,
 }
 
 impl Default for MetricSettings {
@@ -58,6 +133,7 @@ impl Default for MetricSettings {
         Self {
             visible: true,
             pinned: false,
+            order: None,
         }
     }
 }
@@ -145,12 +221,23 @@ pub fn settings_path() -> Result<PathBuf> {
 mod tests {
     use std::fs;
 
-    use super::TraySettings;
+    use super::{Density, LogLevel, ResetTimes, Theme, TimeFormat, TraySettings, UsageDisplay};
 
     #[test]
     fn defaults_are_preserved_for_an_empty_document() {
         let settings: TraySettings = toml::from_str("").unwrap_or_default();
         assert_eq!(settings.refresh_interval_secs, 300);
+        assert_eq!(settings.theme, Theme::System);
+        assert_eq!(settings.density, Density::Comfortable);
+        assert_eq!(settings.usage_display, UsageDisplay::Remaining);
+        assert!(!settings.always_show_pacing);
+        assert!(settings.show_total_spend);
+        assert_eq!(settings.time_format, TimeFormat::System);
+        assert_eq!(settings.reset_times, ResetTimes::Countdown);
+        assert!(!settings.notify_almost_out);
+        assert!(!settings.notify_cutting_it_close);
+        assert!(!settings.notify_will_run_out);
+        assert_eq!(settings.log_level, LogLevel::Info);
         assert!(settings.providers.is_empty());
     }
 
@@ -162,14 +249,100 @@ mod tests {
         assert!(settings.providers["codex"].enabled);
         assert!(settings.providers["codex"].metrics["session"].visible);
         assert!(!settings.providers["codex"].metrics["session"].pinned);
+        assert_eq!(settings.providers["codex"].metrics["session"].order, None);
     }
 
     #[test]
-    fn saves_and_loads_toml() {
+    fn legacy_file_without_new_keys_round_trips_with_defaults() {
+        let directory =
+            std::env::temp_dir().join(format!("openusage-tray-legacy-{}", std::process::id()));
+        let path = directory.join("tray.toml");
+        assert!(fs::create_dir_all(&directory).is_ok());
+        assert!(fs::write(
+            &path,
+            "refresh_interval_secs = 600\n[providers.codex]\nenabled = false\n"
+        )
+        .is_ok());
+        let loaded = TraySettings::load_from(&path);
+        assert!(loaded.as_ref().is_ok_and(|settings| {
+            settings.refresh_interval_secs == 600
+                && settings.theme == Theme::System
+                && settings.density == Density::Comfortable
+                && !settings.providers["codex"].enabled
+        }));
+        let save_result = loaded.as_ref().ok().map(|settings| settings.save_to(&path));
+        let reloaded = TraySettings::load_from(&path);
+        let cleanup_result = fs::remove_dir_all(directory);
+
+        assert!(save_result.is_some_and(|result| result.is_ok()));
+        assert_eq!(reloaded.ok(), loaded.ok());
+        assert!(cleanup_result.is_ok());
+    }
+
+    #[test]
+    fn partial_new_settings_preserve_every_other_default_and_nested_values() {
+        let settings: TraySettings = toml::from_str(
+            r#"
+theme = "dark"
+usage_display = "used"
+notify_almost_out = true
+
+[providers.codex]
+enabled = false
+
+[providers.codex.metrics.session]
+pinned = true
+order = 7
+"#,
+        )
+        .unwrap_or_default();
+
+        assert_eq!(settings.theme, Theme::Dark);
+        assert_eq!(settings.usage_display, UsageDisplay::Used);
+        assert!(settings.notify_almost_out);
+        assert_eq!(settings.density, Density::Comfortable);
+        assert!(!settings.always_show_pacing);
+        assert!(settings.show_total_spend);
+        assert_eq!(settings.time_format, TimeFormat::System);
+        assert_eq!(settings.reset_times, ResetTimes::Countdown);
+        assert!(!settings.notify_cutting_it_close);
+        assert!(!settings.notify_will_run_out);
+        assert_eq!(settings.log_level, LogLevel::Info);
+        assert!(!settings.providers["codex"].enabled);
+        assert!(settings.providers["codex"].metrics["session"].visible);
+        assert!(settings.providers["codex"].metrics["session"].pinned);
+        assert_eq!(
+            settings.providers["codex"].metrics["session"].order,
+            Some(7)
+        );
+
+        let directory =
+            std::env::temp_dir().join(format!("openusage-tray-partial-{}", std::process::id()));
+        let path = directory.join("tray.toml");
+        assert!(settings.save_to(&path).is_ok());
+        assert_eq!(TraySettings::load_from(&path).ok(), Some(settings));
+        assert!(fs::remove_dir_all(directory).is_ok());
+    }
+
+    #[test]
+    fn saves_and_loads_every_new_setting() {
         let directory =
             std::env::temp_dir().join(format!("openusage-tray-settings-{}", std::process::id()));
         let path = directory.join("tray.toml");
-        let settings = TraySettings::default();
+        let settings = TraySettings {
+            theme: Theme::Light,
+            density: Density::Compact,
+            usage_display: UsageDisplay::Used,
+            always_show_pacing: true,
+            show_total_spend: false,
+            time_format: TimeFormat::TwentyFourHour,
+            reset_times: ResetTimes::ExactTime,
+            notify_almost_out: true,
+            notify_cutting_it_close: true,
+            notify_will_run_out: true,
+            log_level: LogLevel::Debug,
+            ..TraySettings::default()
+        };
         let save_result = settings.save_to(&path);
         let loaded = TraySettings::load_from(&path);
         let cleanup_result = fs::remove_dir_all(directory);

@@ -1,7 +1,12 @@
+pub mod about;
+pub mod appearance;
+pub mod customize_window;
 pub mod dashboard;
 pub mod icons;
 mod meter;
 pub mod provider_card;
+mod provider_special;
+mod provider_spend;
 pub mod settings_window;
 mod total_spend;
 pub mod tray_icon;

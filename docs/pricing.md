@@ -50,8 +50,8 @@ credentials are included in those requests.
 ## Maintainer notes
 
 - Edit `Sources/OpenUsage/Resources/pricing_supplement.json` for supplement prices, aliases, and
-  multipliers. `.github/workflows/pricing-supplement.yml` validates and publishes it to `gh-pages`
-  after changes land on `main`.
+  multipliers. It ships bundled in the build; this fork does not publish it to `gh-pages`, so a
+  change takes effect on the next local build rather than reaching installed copies over the air.
 - The retained `.agents/skills/pricing-update/` workflow syncs Cursor-published supplement entries.
   Those entries remain historical/shared pricing data; they do not make Cursor a supported provider.
 - Regenerate bundled LiteLLM/models.dev snapshots with

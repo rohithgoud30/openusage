@@ -1,7 +1,10 @@
 pub mod app;
+pub mod autostart;
 pub mod cli_args;
 pub mod datasource;
+pub mod logging;
 pub mod model;
+pub mod notifications;
 pub mod pace;
 pub mod portal;
 pub mod rfc3339;

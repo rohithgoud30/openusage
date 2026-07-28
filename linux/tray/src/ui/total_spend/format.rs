@@ -8,17 +8,42 @@ pub(super) fn format_compact_dollars(value: f64) -> String {
         return format!("${}", grouped_integer(value));
     }
 
-    let (divisor, suffix) = if magnitude >= 1_000_000_000.0 {
-        (1_000_000_000.0, "B")
-    } else if magnitude >= 1_000_000.0 {
-        (1_000_000.0, "M")
+    format!("${}", compact_magnitude(value))
+}
+
+pub(in crate::ui) fn format_row_dollars(value: f64) -> String {
+    if !value.is_finite() {
+        return "$—".to_owned();
+    }
+    if value.abs() < 1_000.0 {
+        format!("${value:.2}")
     } else {
-        (1_000.0, "K")
-    };
-    let scaled = ((value / divisor) * 10.0).round() / 10.0;
-    let number = format!("{scaled:.1}");
-    let number = number.strip_suffix(".0").unwrap_or(&number);
-    format!("${number}{suffix}")
+        format!("${}", compact_magnitude(value))
+    }
+}
+
+pub(in crate::ui) fn format_compact_tokens(value: f64) -> String {
+    if !value.is_finite() {
+        return "—".to_owned();
+    }
+    if value.abs() < 1_000.0 {
+        grouped_integer(value)
+    } else {
+        compact_magnitude(value)
+    }
+}
+
+pub(super) fn format_scaled_tokens(value: f64) -> (String, &'static str) {
+    let magnitude = value.abs();
+    if magnitude >= 1_000_000_000.0 {
+        (compact_scaled(value / 1_000_000_000.0), "billion")
+    } else if magnitude >= 1_000_000.0 {
+        (compact_scaled(value / 1_000_000.0), "million")
+    } else if magnitude >= 1_000.0 {
+        (compact_scaled(value / 1_000.0), "thousand")
+    } else {
+        (grouped_integer(value), "tokens")
+    }
 }
 
 pub(super) fn format_full_dollars(value: f64) -> String {
@@ -34,6 +59,24 @@ pub(super) fn format_full_dollars(value: f64) -> String {
 fn grouped_integer(value: f64) -> String {
     let rounded = if value.abs() < 0.5 { 0.0 } else { value };
     group_digits(&format!("{rounded:.0}"))
+}
+
+fn compact_magnitude(value: f64) -> String {
+    let magnitude = value.abs();
+    let (divisor, suffix) = if magnitude >= 1_000_000_000.0 {
+        (1_000_000_000.0, "B")
+    } else if magnitude >= 1_000_000.0 {
+        (1_000_000.0, "M")
+    } else {
+        (1_000.0, "K")
+    };
+    format!("{}{suffix}", compact_scaled(value / divisor))
+}
+
+fn compact_scaled(value: f64) -> String {
+    let scaled = (value * 10.0).round() / 10.0;
+    let number = format!("{scaled:.1}");
+    number.strip_suffix(".0").unwrap_or(&number).to_owned()
 }
 
 fn group_digits(integer: &str) -> String {
@@ -53,7 +96,10 @@ fn group_digits(integer: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{format_compact_dollars, format_full_dollars};
+    use super::{
+        format_compact_dollars, format_compact_tokens, format_full_dollars, format_row_dollars,
+        format_scaled_tokens,
+    };
 
     #[test]
     fn compact_dollars_match_ring_center_rules() {
@@ -69,5 +115,24 @@ mod tests {
     fn full_dollars_keep_grouped_cents() {
         assert_eq!(format_full_dollars(63.99), "$63.99");
         assert_eq!(format_full_dollars(1_234.56), "$1,234.56");
+    }
+
+    #[test]
+    fn row_dollars_keep_cents_below_compaction_threshold() {
+        assert_eq!(format_row_dollars(4.0), "$4.00");
+        assert_eq!(format_row_dollars(999.999), "$1000.00");
+        assert_eq!(format_row_dollars(1_250.0), "$1.3K");
+    }
+
+    #[test]
+    fn compact_tokens_use_expected_magnitude_suffixes() {
+        assert_eq!(format_compact_tokens(16_900_000.0), "16.9M");
+        assert_eq!(format_compact_tokens(1_700_000_000.0), "1.7B");
+        assert_eq!(format_compact_tokens(1_500.0), "1.5K");
+        assert_eq!(format_compact_tokens(420.0), "420");
+        assert_eq!(
+            format_scaled_tokens(16_900_000.0),
+            ("16.9".to_owned(), "million")
+        );
     }
 }

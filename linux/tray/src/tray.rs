@@ -4,7 +4,7 @@ use ksni::menu::StandardItem;
 use ksni::{Handle, MenuItem, ToolTip, Tray, TrayService};
 
 use crate::model::{LimitResource, LimitsEnvelope, ResourceKind};
-use crate::settings::TraySettings;
+use crate::settings::{LogLevel, TraySettings};
 use crate::ui::tray_icon::{self, PinnedMetric};
 
 #[derive(Clone, Copy, Debug)]
@@ -121,7 +121,9 @@ impl Tray for OpenUsageTray {
     }
 
     fn watcher_online(&self) {
-        eprintln!("OpenUsage tray registered with org.kde.StatusNotifierWatcher");
+        if crate::logging::enabled(LogLevel::Info) {
+            eprintln!("OpenUsage tray registered with org.kde.StatusNotifierWatcher");
+        }
     }
 
     fn watcher_offine(&self) -> bool {
@@ -149,7 +151,14 @@ fn pinned_values(envelope: &LimitsEnvelope, settings: &TraySettings) -> Vec<Pinn
         let Some(provider_settings) = settings.providers.get(provider_id) else {
             continue;
         };
-        for (metric_id, metric_settings) in &provider_settings.metrics {
+        let mut metrics = provider_settings.metrics.iter().collect::<Vec<_>>();
+        metrics.sort_by(|(left_id, left), (right_id, right)| {
+            left.order
+                .unwrap_or(u32::MAX)
+                .cmp(&right.order.unwrap_or(u32::MAX))
+                .then_with(|| left_id.cmp(right_id))
+        });
+        for (metric_id, metric_settings) in metrics {
             if !metric_settings.pinned {
                 continue;
             }
@@ -216,6 +225,7 @@ pub(crate) fn format_value(value: f64, unit: &str) -> String {
     match unit {
         "percent" => format!("{}%", compact_number(value)),
         "usd" => format!("${}", compact_money(value)),
+        "resets" => format!("{} available", compact_number(value)),
         _ => format!("{} {unit}", compact_number(value)),
     }
 }

@@ -1,5 +1,7 @@
 use anyhow::{bail, Context, Result};
 
+use crate::settings::{ResetTimes, TimeFormat};
+
 pub fn parse_rfc3339_utc(value: &str) -> Result<i64> {
     let bytes = value.as_bytes();
     if bytes.len() != 24
@@ -83,6 +85,41 @@ pub fn format_reset_in(target_epoch_secs: i64, now_epoch_secs: i64) -> String {
     }
 }
 
+pub fn format_reset(
+    target_epoch_secs: i64,
+    now_epoch_secs: i64,
+    reset_times: ResetTimes,
+    time_format: TimeFormat,
+) -> String {
+    match reset_times {
+        ResetTimes::Countdown => format_reset_in(target_epoch_secs, now_epoch_secs),
+        ResetTimes::ExactTime => format_absolute_reset(target_epoch_secs, time_format),
+    }
+}
+
+pub fn format_absolute_reset(target_epoch_secs: i64, time_format: TimeFormat) -> String {
+    let days = target_epoch_secs.div_euclid(86_400);
+    let seconds = target_epoch_secs.rem_euclid(86_400);
+    let (_, month, day) = civil_from_days(days);
+    let hour = seconds / 3_600;
+    let minute = seconds % 3_600 / 60;
+    let month = month_name(month);
+
+    match time_format {
+        TimeFormat::TwentyFourHour => {
+            format!("Resets {month} {day} at {hour:02}:{minute:02}")
+        }
+        TimeFormat::TwelveHour | TimeFormat::System => {
+            let suffix = if hour < 12 { "AM" } else { "PM" };
+            let twelve_hour = match hour % 12 {
+                0 => 12,
+                value => value,
+            };
+            format!("Resets {month} {day} at {twelve_hour}:{minute:02} {suffix}")
+        }
+    }
+}
+
 fn parse_digits(value: &str, start: usize, end: usize, field: &str) -> Result<u32> {
     let part = value
         .get(start..end)
@@ -118,9 +155,50 @@ fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
     era * 146_097 + day_of_era - 719_468
 }
 
+fn civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let day_of_era = z - era * 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let year = year_of_era + era * 400;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_prime = (5 * day_of_year + 2) / 153;
+    let day = (day_of_year - (153 * month_prime + 2) / 5 + 1) as u32;
+    let month = if month_prime < 10 {
+        month_prime + 3
+    } else {
+        month_prime - 9
+    } as u32;
+    let year = if month <= 2 { year + 1 } else { year };
+    (year, month, day)
+}
+
+fn month_name(month: u32) -> &'static str {
+    match month {
+        1 => "Jan",
+        2 => "Feb",
+        3 => "Mar",
+        4 => "Apr",
+        5 => "May",
+        6 => "Jun",
+        7 => "Jul",
+        8 => "Aug",
+        9 => "Sep",
+        10 => "Oct",
+        11 => "Nov",
+        12 => "Dec",
+        _ => "Unknown",
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{format_relative, format_reset_in, parse_rfc3339_utc};
+    use super::{
+        civil_from_days, format_absolute_reset, format_relative, format_reset, format_reset_in,
+        parse_rfc3339_utc,
+    };
+    use crate::settings::{ResetTimes, TimeFormat};
 
     #[test]
     fn parses_fixture_timestamp() {
@@ -166,5 +244,53 @@ mod tests {
         assert_eq!(format_reset_in(now + 24 * 3_600, now), "Resets in 1d 0h");
         assert_eq!(format_reset_in(now, now), "Resets now");
         assert_eq!(format_reset_in(now - 1, now), "Resets now");
+    }
+
+    #[test]
+    fn countdown_mode_keeps_existing_output() {
+        assert_eq!(
+            format_reset(
+                10_000 + 5 * 3_600 + 12 * 60,
+                10_000,
+                ResetTimes::Countdown,
+                TimeFormat::TwentyFourHour,
+            ),
+            "Resets in 5h 12m"
+        );
+    }
+
+    #[test]
+    fn exact_time_formats_known_utc_instants_in_both_hour_cycles() {
+        let afternoon = parse_rfc3339_utc("2026-08-04T15:21:00.000Z")
+            .unwrap_or_else(|error| panic!("known timestamp must parse: {error}"));
+        assert_eq!(
+            format_absolute_reset(afternoon, TimeFormat::TwelveHour),
+            "Resets Aug 4 at 3:21 PM"
+        );
+        assert_eq!(
+            format_absolute_reset(afternoon, TimeFormat::TwentyFourHour),
+            "Resets Aug 4 at 15:21"
+        );
+
+        let midnight = parse_rfc3339_utc("2000-02-29T00:05:00.000Z")
+            .unwrap_or_else(|error| panic!("known timestamp must parse: {error}"));
+        assert_eq!(
+            format_absolute_reset(midnight, TimeFormat::System),
+            "Resets Feb 29 at 12:05 AM"
+        );
+    }
+
+    #[test]
+    fn civil_inverse_round_trips_parsed_known_dates() {
+        for timestamp in [
+            "1970-01-01T00:00:00.000Z",
+            "2000-02-29T23:59:59.000Z",
+            "2026-08-04T15:21:00.000Z",
+        ] {
+            let epoch = parse_rfc3339_utc(timestamp)
+                .unwrap_or_else(|error| panic!("known timestamp must parse: {error}"));
+            let (year, month, day) = civil_from_days(epoch.div_euclid(86_400));
+            assert_eq!(format!("{year:04}-{month:02}-{day:02}"), &timestamp[..10]);
+        }
     }
 }

@@ -11,9 +11,12 @@ use gtk4::prelude::*;
 use crate::cli_args::{self, Command};
 use crate::datasource::{fetch_off_thread, CliLimitsSource, FixtureLimitsSource, LimitsSource};
 use crate::model::LimitsEnvelope;
+use crate::notifications::{deliver, QuotaNotificationEvaluator};
 use crate::portal::{probe_global_shortcuts, GlobalShortcutStatus};
 use crate::settings::TraySettings;
 use crate::tray::{OpenUsageTray, TrayAction};
+use crate::ui::about;
+use crate::ui::customize_window::build_customize_window;
 use crate::ui::dashboard::Dashboard;
 use crate::ui::settings_window::build_settings_window;
 
@@ -31,6 +34,7 @@ struct RenderSnapshot {
     envelope: Option<LimitsEnvelope>,
     hard_error: Option<String>,
     settings: TraySettings,
+    refresh_in_flight: bool,
 }
 
 struct Runtime {
@@ -43,6 +47,7 @@ struct Runtime {
     tray_handle: ksni::Handle<OpenUsageTray>,
     tray_actions: RefCell<Receiver<TrayAction>>,
     portal_status: GlobalShortcutStatus,
+    notification_evaluator: Arc<Mutex<QuotaNotificationEvaluator>>,
     seconds_since_refresh: Cell<u64>,
     last_render: RefCell<Option<RenderSnapshot>>,
 }
@@ -70,12 +75,13 @@ impl Runtime {
                 (TraySettings::default(), Some(message))
             }
         };
+        crate::logging::set_level(settings.log_level);
         let data = Arc::new(Mutex::new(DataState {
             hard_error: settings_error,
             ..DataState::default()
         }));
+        let dashboard = Dashboard::new(app, &settings);
         let settings = Arc::new(Mutex::new(settings));
-        let dashboard = Dashboard::new(app);
         let (tray_sender, tray_receiver) = mpsc::channel();
         let tray_handle = OpenUsageTray::start(tray_sender);
         let portal_status = probe_global_shortcuts();
@@ -90,6 +96,7 @@ impl Runtime {
             tray_handle,
             tray_actions: RefCell::new(tray_receiver),
             portal_status,
+            notification_evaluator: Arc::new(Mutex::new(QuotaNotificationEvaluator::default())),
             seconds_since_refresh: Cell::new(0),
             last_render: RefCell::new(None),
         });
@@ -117,6 +124,20 @@ impl Runtime {
             }
         });
         self.app.add_action(&settings);
+
+        let customize = gio::SimpleAction::new("customize", None);
+        let weak = Rc::downgrade(self);
+        customize.connect_activate(move |_, _| {
+            if let Some(runtime) = weak.upgrade() {
+                runtime.show_customize();
+            }
+        });
+        self.app.add_action(&customize);
+
+        let about_action = gio::SimpleAction::new("about", None);
+        let app = self.app.clone();
+        about_action.connect_activate(move |_, _| about::present(&app));
+        self.app.add_action(&about_action);
 
         let toggle = gio::SimpleAction::new("toggle", None);
         let weak = Rc::downgrade(self);
@@ -148,6 +169,7 @@ impl Runtime {
 
         let data = Arc::clone(&self.data);
         let settings = Arc::clone(&self.settings);
+        let notification_evaluator = Arc::clone(&self.notification_evaluator);
         let tray_handle = self.tray_handle.clone();
         fetch_off_thread(Arc::clone(&self.source), force, move |result| {
             let mut data_guard = data.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -160,6 +182,15 @@ impl Runtime {
                     settings_guard.merge_envelope(&envelope);
                     if let Err(error) = settings_guard.save() {
                         eprintln!("Could not save merged tray settings: {error:#}");
+                    }
+                    let notifications = notification_evaluator
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .evaluate(&envelope, &settings_guard, now_epoch_seconds());
+                    for notification in notifications {
+                        if let Err(error) = deliver(&notification) {
+                            eprintln!("Could not deliver quota notification: {error:#}");
+                        }
                     }
                     tray_handle.update(|tray| tray.update_from(&envelope, &settings_guard));
                     data_guard.envelope = Some(envelope);
@@ -187,6 +218,18 @@ impl Runtime {
             envelope.as_ref(),
             self.portal_status,
         );
+        window.present();
+    }
+
+    fn show_customize(&self) {
+        let envelope = self
+            .data
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .envelope
+            .clone();
+        let window =
+            build_customize_window(&self.app, Arc::clone(&self.settings), envelope.as_ref());
         window.present();
     }
 
@@ -231,13 +274,19 @@ impl Runtime {
     }
 
     fn render(&self) {
-        let (envelope, hard_error) = {
+        let (envelope, hard_error, refresh_in_flight) = {
             let data = self
                 .data
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            (data.envelope.clone(), data.hard_error.clone())
+            (
+                data.envelope.clone(),
+                data.hard_error.clone(),
+                data.refresh_in_flight,
+            )
         };
+        self.dashboard
+            .update_footer(envelope.as_ref(), refresh_in_flight);
         let settings = self
             .settings
             .lock()
@@ -247,6 +296,7 @@ impl Runtime {
             envelope,
             hard_error,
             settings,
+            refresh_in_flight,
         };
         if self.last_render.borrow().as_ref() == Some(&snapshot) {
             return;
@@ -261,6 +311,15 @@ impl Runtime {
                 .update(|tray| tray.update_from(envelope, &snapshot.settings));
         }
         *self.last_render.borrow_mut() = Some(snapshot);
+    }
+}
+
+fn now_epoch_seconds() -> i64 {
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    match SystemTime::now().duration_since(UNIX_EPOCH) {
+        Ok(duration) => i64::try_from(duration.as_secs()).unwrap_or(i64::MAX),
+        Err(_) => 0,
     }
 }
 

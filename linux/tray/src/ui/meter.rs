@@ -12,7 +12,7 @@ pub(super) fn build_meter(
 ) -> gtk4::DrawingArea {
     let meter = gtk4::DrawingArea::new();
     meter.set_hexpand(true);
-    meter.set_height_request(12);
+    meter.add_css_class("provider-meter");
     meter.set_draw_func(move |widget, context, width, height| {
         if let Err(error) = draw_meter(
             widget,
@@ -94,6 +94,22 @@ fn severity_color(widget: &gtk4::DrawingArea, meter_severity: MeterSeverity) -> 
             &["error_bg_color", "error_color"],
             gdk::RGBA::new(0.88, 0.20, 0.24, 1.0),
         ),
+    }
+}
+
+pub(super) fn availability_color(widget: &gtk4::DrawingArea, available: bool) -> gdk::RGBA {
+    if available {
+        named_color(
+            widget,
+            &["success_bg_color", "success_color", "accent_color"],
+            gdk::RGBA::new(0.18, 0.65, 0.34, 1.0),
+        )
+    } else {
+        named_color(
+            widget,
+            &["error_bg_color", "error_color"],
+            gdk::RGBA::new(0.88, 0.20, 0.24, 1.0),
+        )
     }
 }
 
