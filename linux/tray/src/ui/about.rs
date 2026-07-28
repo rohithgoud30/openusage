@@ -2,11 +2,14 @@ use gtk4::prelude::*;
 
 use crate::{settings, xdg};
 
+/// This fork's repository — upstream cannot take issues about Linux-only changes that only exist here.
+const REPOSITORY_URL: &str = "https://github.com/rohithgoud30/openusage";
+
 /// The About window.
 ///
-/// This is a personal fork, so it carries no website or issue links — there is no public tracker to
-/// send anyone to. The MIT copyright line stays because the licence requires preserving it in a
-/// derivative work.
+/// The repository link points at this fork, not upstream — upstream cannot take issues about
+/// Linux-only changes that only exist here. The MIT copyright line and the fork credit both stay,
+/// because the licence requires preserving attribution in a derivative work.
 ///
 /// The troubleshooting section reports where this install actually keeps its files, which is the
 /// detail worth having to hand when something misbehaves.
@@ -22,6 +25,9 @@ pub fn present(app: &libadwaita::Application) {
         .debug_info(debug_info())
         .debug_info_filename("openusage-details.txt")
         .build();
+    // A labelled row rather than the `website` property: both render in Details, but `website` is
+    // always titled "Website", and setting both produced two rows pointing at the same repository.
+    about.add_link("GitHub", REPOSITORY_URL);
     about.present();
 }
 
