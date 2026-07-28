@@ -46,7 +46,8 @@ struct SecretServiceKeychainAccessor: KeychainAccessing {
         let result = try runSecretTool(arguments: ["lookup"] + attributes)
         guard result.succeeded else {
             if result.exitCode == 1,
-               result.stdout.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+               result.stdout.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+               result.stderr.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 return nil
             }
             AppLog.warn(.keychain, "Secret Service read failed for service '\(service)' (exit \(result.exitCode))")

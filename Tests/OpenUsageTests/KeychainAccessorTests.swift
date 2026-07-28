@@ -12,11 +12,26 @@ final class KeychainAccessorTests: XCTestCase {
     }
 
     func testItemNotFoundExitReturnsNil() throws {
-        // Exit 1 with empty stdout is secret-tool's legitimate "no credential stored" case.
+        // Exit 1 with empty stdout and stderr is secret-tool's legitimate "no credential stored" case.
         let accessor = SecretServiceKeychainAccessor(processRunner: StubRunner(
             result: ProcessResult(exitCode: 1, stdout: "", stderr: "")
         ))
         XCTAssertNil(try accessor.readGenericPassword(service: "Test"))
+    }
+
+    func testFailedLookupWithNonEmptyStderrThrowsReadFailed() {
+        // An exit-1 lookup diagnostic is a real Secret Service failure and must not collapse into the
+        // same nil as a genuinely absent credential.
+        let stderr = "org.freedesktop.DBus.Error.UnknownObject: no such object path"
+        let accessor = SecretServiceKeychainAccessor(processRunner: StubRunner(
+            result: ProcessResult(exitCode: 1, stdout: "", stderr: stderr)
+        ))
+        XCTAssertThrowsError(try accessor.readGenericPassword(service: "Test")) { error in
+            guard case KeychainError.readFailed(let message) = error else {
+                return XCTFail("expected KeychainError.readFailed, got \(error)")
+            }
+            XCTAssertEqual(message, stderr)
+        }
     }
 
     func testNonItemNotFoundFailureThrowsReadFailed() {
