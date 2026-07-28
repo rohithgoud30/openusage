@@ -1,74 +1,65 @@
-# Claude
+# Claude Code
 
-Tracks your Claude subscription limits using the login you already have from Claude Code or Claude Desktop.
+Tracks Claude subscription limits using an existing Claude Code login.
 
 ## What it tracks
 
 | Metric | Meaning |
-|---|---|
-| Session | 5-hour rolling window usage |
-| Weekly | 7-day window usage |
-| Sonnet | Separate weekly Sonnet limit (plan-dependent) |
-| Fable | Separate weekly Fable limit (model-scoped window from the `limits` array) |
-| Extra Usage | Extra-usage credits spent against your monthly cap |
-| Today / Yesterday / Last 30 Days | Local spend, as cost, tokens, or both (see below) |
+| --- | --- |
+| Session | 5-hour rolling-window usage |
+| Weekly | 7-day usage |
+| Sonnet | Separate weekly Sonnet limit when reported |
+| Fable | Separate model-scoped Fable limit when reported |
+| Extra Usage | Extra-usage spend against the monthly cap |
+| Today / Yesterday / Last 30 Days | Local cost and token history |
 
-When Claude reports your plan name, OpenUsage shows it beside the provider name.
+The provider also carries a local usage-trend series in its normalized snapshot.
 
-## Where credentials come from
+## Credentials
 
-Sign in with Claude Code or Claude Desktop; OpenUsage reads the existing login. It checks these sources, preferring one that can read your subscription usage:
+Sign in with Claude Code. OpenUsage checks Claude Code credentials in this order:
 
-1. The macOS keychain entry Claude Code maintains (its source of truth on macOS)
-2. `~/.claude/.credentials.json` (or `$CLAUDE_CONFIG_DIR/.credentials.json`)
-3. Claude Desktop's encrypted login cache, when no working Claude Code login is available
-4. `CLAUDE_CODE_OAUTH_TOKEN` environment variable
+1. Claude Code entries in the freedesktop Secret Service keyring.
+2. `~/.claude/.credentials.json`, or the equivalent under `$CLAUDE_CONFIG_DIR`.
+3. `CLAUDE_CODE_OAUTH_TOKEN` as an inference-only fallback.
 
-Claude Desktop support is read-only. OpenUsage decrypts its currently valid access token using the
-`Claude Safe Storage` item in your macOS Keychain. It never reads or uses Desktop's refresh token, and
-never changes Desktop's config, cookies, or Keychain entry. This prevents OpenUsage from invalidating
-Claude Desktop's session.
+The environment token normally cannot read subscription limits because it lacks the profile scope. If
+a file or keyring login can read live usage, that login wins and the environment token remains a
+fallback. Rotated OAuth credentials are written back only when the source has not changed during the
+refresh.
 
-macOS asks once before OpenUsage can access that Keychain item. Background refreshes never open the
-password dialog: OpenUsage first asks you to refresh manually, and choosing **Always Allow** makes later
-refreshes silent. If Desktop's short-lived token expires, open Claude Desktop so it can renew the login,
-then refresh OpenUsage.
+## Local spend
 
-A `CLAUDE_CODE_OAUTH_TOKEN` — usually a long-lived `claude setup-token` — can run the model but can't read your Session and Weekly limits, and it often lingers in your shell environment. So when a real keychain or file login is present, OpenUsage uses that login for the live meters and keeps the environment token only as a fallback; the Session/Weekly meters no longer go blank just because that token is set. If the environment token is your *only* credential (a headless setup), it's used on its own and the spend tiles still load from local logs.
+OpenUsage scans Claude Code JSONL under `projects/` in `~/.claude`,
+`$XDG_CONFIG_HOME/claude`, or directories listed by `$CLAUDE_CONFIG_DIR`. Persisted `claude -p` runs
+count; `--no-session-persistence` runs cannot because Claude Code writes no session log.
 
-If one source holds an expired or "locked out" token, OpenUsage falls back to the others — so signing in again with `claude` outside the app is picked up on the next refresh, without restarting OpenUsage. Claude Code tokens are refreshed automatically; rotated tokens are written back only while the ordered login candidates still match the start of the refresh, so a newly added higher-priority login wins. Claude Desktop tokens are never refreshed or written by OpenUsage.
+Explicit event cost wins when present; otherwise token buckets are estimated through the shared
+[model pricing](../pricing.md). Advisor usage is counted under the advisor model without counting its
+parent twice. Days use the machine's local time zone. Raw logs and conversation text never leave the
+machine.
 
-## The spend tiles
-
-Today / Yesterday / Last 30 Days are computed **locally**: OpenUsage reads the Claude Code session logs under `~/.claude/projects/` (or `$CLAUDE_CONFIG_DIR`) itself — no external tools needed. Symlinks are followed, so a projects folder linked into a synced location (say, a Dropbox folder) is read all the same. Claude usage from the [pi](https://github.com/earendil-works/pi) coding agent counts too: OpenUsage reads pi's session logs under `~/.pi/agent/sessions/` (or `$PI_CODING_AGENT_SESSION_DIR`) and folds any Claude usage there into the same tiles and trend, so a Claude sub driven through pi still shows up here. pi records its own per-message cost, so those dollars come straight from pi rather than being re-estimated. Cowork (the Claude desktop app's agent mode) counts too: it writes the same logs into per-session folders under `~/Library/Application Support/Claude/local-agent-mode-sessions/`, and OpenUsage scans those as well, so desktop agent sessions show up in the tiles alongside terminal ones. Persisted `claude -p` runs count as well. Runs made with `--no-session-persistence` cannot appear because Claude deliberately writes no session log for OpenUsage to read. Advisor work recorded inside a message is counted once under the advisor's own model; the parent's main-model totals are kept separate, and ordinary iteration details are not counted again. A log's recorded fast or standard speed controls its price; OpenUsage does not infer speed from the event date. Days are grouped in your Mac's local time zone, so they line up with your own calendar. Each period is one tile showing cost and tokens together (`$4.08 · 1.2M tokens`); a day with no usage reads **No data** rather than a misleading `$0.00 · 0 tokens` — the same as every other spend-tracking provider. The live Session and Weekly meters are unaffected. The dollars are estimated from token counts at API rates (that's the ⓘ) using the shared [model pricing](../pricing.md); the token counts themselves are measured. No log data leaves your Mac.
+The stable `openusage.limits.v1` contract exposes scalar limits, not spend-history periods or charts;
+see [the resource table](../local-http-api.md#public-resources).
 
 ## Multiple accounts
 
-If you keep more than one Claude login on this Mac using custom config dirs (separate `CLAUDE_CONFIG_DIR`
-homes, each with its own sign-in), OpenUsage finds them at launch and gives each **account** its own
-card, with its own limits, plan, and spend tiles read from that home. A custom dir signed into the same
-account as your main login doesn't become a second card — its session logs simply count into the main
-card's spend tiles.
-
-Extra cards are named from the account ("Claude — Acme Corp"); right-click a card and choose **Rename…**
-(or use the Name field in Customize) to call it whatever you like. A card only shows while its login is
-still found on this Mac — log it out or delete the dir and the card disappears, keeping its
-customization and history for if it returns. Turn a card off like any provider in Customize.
-
-In the [CLI](../cli.md) and [local API](../local-http-api.md), extra cards appear under ids like
-`claude@ab12cd34`; requesting `claude` returns every Claude card.
+Custom Claude config directories can become separate cards such as `claude@ab12cd34`. A custom
+directory for the same account as the default card contributes additional log roots instead of
+creating a duplicate. Requesting `openusage claude` returns every Claude account card.
 
 ## Troubleshooting
 
-- **"Not logged in"** — run `claude` and sign in, then refresh.
-- **"Claude Desktop login found"** — refresh manually and choose **Always Allow** when macOS asks for access to `Claude Safe Storage`.
-- **"Claude Desktop login is stale"** — open Claude Desktop so it can renew the login, then refresh OpenUsage.
-- **"Re-login for live usage"** (an amber warning on the Claude header) — your saved login can authenticate for inference but can't read your subscription limits, because it lacks the `user:profile` access (this is what an inference-only token from `claude setup-token` carries). Run `claude` and sign in again with your Claude account, then refresh; the spend tiles keep working in the meantime.
-- **"Updates blocked by Anthropic"** (an amber warning on the Claude header) — the usage API is throttling OpenUsage. It keeps the last values from the same login, shows when it will retry, and backs off in the meantime. A different login starts with a fresh cache and cooldown.
-- **Spend tiles show "No data"** — OpenUsage found no Claude Code logs in the last 30 days. If your logs live somewhere custom, set `CLAUDE_CONFIG_DIR` so both Claude Code and OpenUsage look in the same place.
+- **Not logged in** — run `claude` and sign in, then force a refresh.
+- **Re-login for live usage** — the saved token can run inference but lacks profile access; sign in
+  interactively with `claude`.
+- **Updates blocked by Anthropic** — the usage endpoint is rate-limiting requests. Wait for the
+  cooldown; repeated forced refreshes extend the problem.
+- **No local spend data** — confirm Claude Code has recent JSONL under the resolved config
+  directory.
 
-## Under the hood
+## Network calls
 
-`GET https://api.anthropic.com/api/oauth/usage` with the selected OAuth token. Claude Code tokens refresh via `platform.claude.com/v1/oauth/token`; Claude Desktop tokens are read-only and must be renewed by Desktop itself. If a token is expired or revoked, OpenUsage retries with the next credential source before reporting an error.
-
-When the five-hour session window has no usage yet, the Session row shows **Not started** on the trailing label; hover explains that the session begins after your first message.
+Live limits use `GET https://api.anthropic.com/api/oauth/usage`. Claude Code OAuth refresh uses
+`https://platform.claude.com/v1/oauth/token`. Authentication failures fall through to the next
+credential source before the provider reports an error.

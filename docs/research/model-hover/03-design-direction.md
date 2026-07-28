@@ -1,9 +1,10 @@
 # Model-Hover Panel — Native Design Direction
 
+> Historical research note from the pre-Linux-port macOS app; kept for context, not a description of current behavior.
+
 > **Historical / superseded.** This design report guided the model-breakdown hover panel that shipped
 > on 2026-07-04. See [Dashboard rows](../../dashboard.md#rows),
-> [`HoverPopoverState.swift`](../../../Sources/OpenUsage/Views/HoverPopoverState.swift), and
-> [`ModelUsageDetail.swift`](../../../Sources/OpenUsage/Views/ModelUsageDetail.swift) for current
+> the former `HoverPopoverState.swift` and `ModelUsageDetail.swift` for the then-current
 > behavior and implementation. References, line numbers, and proposed component names below remain
 > unchanged as a record of the design decision at that time.
 

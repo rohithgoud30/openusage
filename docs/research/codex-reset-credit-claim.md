@@ -1,5 +1,7 @@
 # Codex Rate-Limit Reset Credits: How Claiming Works
 
+> Historical research note from the pre-Linux-port macOS app; kept for context, not a description of current behavior.
+
 Research + live verification of the Codex "reset credit" claim flow, done 2026-07-12.
 OpenUsage already lists these credits (the "Resets" surface on the Codex provider); this
 documents what it would take to *claim* one from the app. No implementation yet — this is

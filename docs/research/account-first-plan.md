@@ -1,5 +1,7 @@
 # Account-First Multi-Account Plan
 
+> Historical research note from the pre-Linux-port macOS app; kept for context, not a description of current behavior.
+
 The execution plan for multi-account Claude/Codex support, replacing the closed PR #1014
 (branch `claude/provider-management-ux-780d96`, continued on `agent/multi-account-cli-pr1014`).
 Those branches stay alive as **cherry-pick material** — most of their auth-store scoping, discovery

@@ -1,65 +1,45 @@
 # OpenCode
 
-Tracks your OpenCode-hosted usage — the **Go** subscription and the **Zen** pay-as-you-go gateway — from
-OpenCode's own logs already on your Mac. Nothing is sent anywhere.
+Tracks OpenCode-hosted Go and Zen usage from OpenCode's local data. It makes no provider network
+request.
 
 ## What it tracks
 
 | Metric | Meaning |
-|---|---|
-| Session | Go spend in the rolling 5-hour window, against the $12 cap, with the reset countdown |
-| Weekly | Go spend this week, against the $30 cap (resets Monday) |
-| Monthly | Go spend this cycle, against the $60 cap |
-| Today / Yesterday / Last 30 Days | Local cost and tokens across all your OpenCode-hosted usage (Go + Zen) |
-| Usage Trend | A day-by-day sparkline of tokens over the last month |
+| --- | --- |
+| Session | Observed local Go spend in a rolling 5-hour window against the $12 cap |
+| Weekly | Observed local Go spend against the $30 weekly cap |
+| Monthly | Observed local Go spend against the $60 cycle cap |
+| Today / Yesterday / Last 30 Days | Local Go and Zen cost and token history |
+| Usage Trend | Day-by-day local tokens |
 
-When you have the Go subscription, OpenUsage shows "Go" beside the provider name.
+The Go meters reflect usage recorded on this machine, so another machine's activity can make the real
+account total higher.
 
-The Session / Weekly / Monthly meters show **observed local spend** — the usage recorded on *this* Mac. If
-you also use OpenCode Go on another machine, or OpenCode hasn't finished writing a session locally, the
-local figure can be lower than your true account usage, so treat the caps as a guide rather than the last
-word. (When OpenCode ships an official usage API, OpenUsage can switch to authoritative numbers without any
-change on your side.) If you only use the Zen pay-as-you-go gateway (no Go subscription), the cap meters are
-hidden and you'll just see the spend tiles.
+## Local data
 
-## Where credentials come from
+OpenUsage resolves the data directory in this order:
 
-Use OpenCode as usual. OpenUsage reads OpenCode's local data directory
-(`~/.local/share/opencode`, or `$OPENCODE_DATA_DIR` / `$XDG_DATA_HOME` if you've set them): the
-`auth.json` Go key to detect that you use it, and the local SQLite logs for the numbers. There's no login
-prompt and no token to paste.
+1. `$OPENCODE_DATA_DIR`
+2. `$XDG_DATA_HOME/opencode`
+3. `~/.local/share/opencode`
 
-## The meters and spend tiles
+It reads `auth.json` to detect OpenCode Go and every `opencode*.db` SQLite database for usage. The
+database glob includes release-channel files such as `opencode-next.db`.
 
-The dollar figures come straight from the per-message cost OpenCode records for its own hosted gateways, so
-they're OpenCode's own accounting — not an estimate imputed from token counts. Each spend tile shows cost
-and tokens together (`$4.08 · 1.2M tokens`), the same as Claude / Codex / Cursor. A period with no recorded
-usage reads "No data" rather than a misleading `$0.00`. No log data leaves your Mac.
+OpenCode records per-message cost itself, so OpenUsage uses that value directly instead of the shared
+pricing engine. Go cap meters sum `opencode-go`; history combines `opencode-go` and the Zen
+`opencode` gateway. Nothing is sent elsewhere.
 
-The Go caps OpenUsage draws against are the published plan limits: **$12 per rolling 5 hours**, **$30 per
-week** (UTC Monday), and **$60 per month** (the monthly cycle is anchored to the day of the month you first
-used Go). Zen usage is pay-as-you-go credits with no cap, so it appears only in the spend tiles.
+The stable `openusage.limits.v1` contract exposes the three Go cap resources, not spend-history periods
+or charts.
 
 ## Troubleshooting
 
-- **Everything shows "No data"** — OpenUsage needs OpenCode's local database at
-  `~/.local/share/opencode/opencode*.db`. Run an OpenCode session, then refresh. (If you're logged into
-  Go, the cap meters show at $0 even before your first local message.)
-- **No Session / Weekly / Monthly meters** — those are Go-plan caps; you'll see them when you're logged
-  into OpenCode Go or have used it recently on this Mac. Zen-only (or lapsed) users see the spend tiles
-  instead — old Go history alone won't bring the caps back.
-- **"Couldn't read OpenCode's local database"** — the database (or data directory) exists but couldn't be
-  read this refresh. Quit OpenCode and refresh; if it persists, check the permissions on
-  `~/.local/share/opencode`.
-- **"Couldn't read OpenCode's auth.json"** — the file exists but is unreadable or not valid JSON. Check
-  its permissions, or log into OpenCode Go again to rewrite it.
-- **Numbers look lower than your dashboard** — the meters are local-observed spend (this Mac only); see the
-  note above.
-
-## Under the hood
-
-OpenUsage reads the assistant-message `cost` and token fields from every `opencode*.db` in the data
-directory (OpenCode partitions its database by release channel — stable is `opencode.db`, the preview line
-is `opencode-next.db` — so all channels are unioned). The Go caps sum the `opencode-go` messages; the spend
-tiles and trend sum both `opencode-go` (Go) and `opencode` (Zen). Read-only, no network. If OpenCode's
-proposed `/zen/go/v1/usage` API ships, the same Go key becomes the bearer token for authoritative windows.
+- **Everything has no data** — run OpenCode locally and confirm an `opencode*.db` file exists.
+- **No Session / Weekly / Monthly** — those caps require a Go login or recent Go usage; Zen-only
+  activity has no cap resources.
+- **Could not read the local database** — stop OpenCode and retry, then check directory permissions.
+- **Could not read `auth.json`** — check permissions or sign in to OpenCode Go again.
+- **Numbers are lower than OpenCode's account view** — the caps are observed local usage, not an
+  account-wide API response.

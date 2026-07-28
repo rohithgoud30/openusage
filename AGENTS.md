@@ -1,6 +1,9 @@
 # AGENTS.md
 
-OpenUsage is a SwiftPM-based SwiftUI menu-bar app for macOS that shows AI provider usage widgets (Claude, Codex, Cursor, Grok, Devin, and more).
+OpenUsage is a Linux-only personal fork: a Swift core and `openusage` CLI under
+`Sources/OpenUsage`, plus a Rust GTK4/libadwaita tray shell under `linux/tray`. The tray consumes the
+CLI's stable `openusage.limits.v1` JSON. See [the schema](docs/local-http-api.md) and
+[the Linux port overview](docs/linux-port.md).
 
 This file documents the engineering conventions for the project. Read it before contributing.
 
@@ -8,42 +11,57 @@ This file documents the engineering conventions for the project. Read it before 
 
 AGENTS.md is the source of truth for agent instructions in this repository. CLAUDE.md files may only point to the nearest AGENTS.md file with `@AGENTS.md`; do not add guidance, duplicate instructions, or project rules to CLAUDE.md.
 
-> **Repository note:** This is the native Swift edition of OpenUsage. Active development happens on the `main` branch. (NOT the legacy Tauri version which now sits in the `tauri-legacy` branch)
-
-## Releases
-
-`main` is the active development line; it ships via `.github/workflows/release.yml` (Sparkle appcast on `gh-pages`). Cut releases with the release-swift skill.
-
-### Guardrails (do not break)
-- Versions are `0.7.x` and up. Never reuse a `0.6.x` number — those are the original edition's released tags, now frozen on the `tauri-legacy` branch (final release `v0.6.28`).
-- **Never increase the version number on your own initiative — always ask for explicit approval first.** The version is a deliberate owner decision: propose the number and wait for explicit sign-off before tagging or cutting a release.
-- Beta releases use `-beta.N` tags and stay GitHub pre-releases on Sparkle's beta channel. Stable releases use plain tags and become GitHub "Latest".
-- Stable releases must carry forward the legacy `latest.json` so any remaining `0.6.x` installs can still update to `v0.6.28`. `release.yml` handles this; verify it with the release-swift skill.
-- Never leave a release in Draft, and never ship blank notes: the release-swift skill generates the changelog and verifies the published release after every cut.
-
 ## Architecture
 
-- SwiftPM executable target; SwiftUI content hosted in an AppKit-owned `NSStatusItem` + custom key-capable `NSPanel`.
+- SwiftPM builds the platform-neutral core and one-shot `openusage` CLI; the Rust shell presents that
+  data through GTK4/libadwaita and a StatusNotifierItem tray icon.
 - Swift 6 with strict concurrency.
-- Providers implement the small `ProviderRuntime` protocol: an auth store reads credentials already on the user's machine, a usage client calls the provider's API, and a mapper normalizes the response into `MetricLine` values. The UI renders those normalized values.
-- See `docs/` for behavior docs and the developer docs (architecture overview, adding a provider).
+- Providers implement the small `ProviderRuntime` protocol: an auth store reads credentials already on
+  the user's machine, a usage client calls the provider's API, and a mapper normalizes the response into
+  `MetricLine` values.
+- See [architecture.md](docs/architecture.md) and [linux-port.md](docs/linux-port.md).
 
 ## Providers
 
-Conventions for the per-provider modules under `Sources/OpenUsage/Providers/<Name>/`.
+The supported providers are Claude Code, Codex, Grok, and OpenCode. Unsupported providers remain
+visible and return an explicit unsupported-on-Linux error naming the unavailable credential source;
+they are never silently dropped. See
+`Sources/OpenUsage/Platform/UnsupportedProviders.swift`.
 
-- **Structure:** one folder per provider with an auth store (reads credentials already on the user's machine), a usage client (calls the provider API), and a mapper (normalizes to `MetricLine`), conforming to `ProviderRuntime` — `refresh()` plus `hasLocalCredentials()`, the local-only credential probe used by first-run detection (`FirstRunSeeder`) and by new-provider detection on the first launch after the provider ships (`NewProviderSeeder`); mirror the same local credential sources and usability filters that `refresh()` starts with, reusing the auth-store loaders instead of adding a second credential-reading path. See `docs/adding-a-provider.md` and `docs/provider-enablement.md`.
-- **Model pricing:** all spend imputation (Claude, Codex, Cursor, Grok) prices through the shared engine in `Sources/OpenUsage/Pricing/` (see `docs/pricing.md`). Cursor-native model rates and alias rules live in `Sources/OpenUsage/Resources/pricing_supplement.json` — sync new or changed models from [Cursor models & pricing](https://cursor.com/docs/models-and-pricing.md) (update `updated_at`, pricing entries, and `alias_rules` for CSV model slugs); merging to `main` publishes it to gh-pages, so installed apps pick it up without a release. The bundled LiteLLM/models.dev snapshots regenerate with `script/update_pricing_snapshots.sh` (a release-time chore).
-- **Default order:** Claude, Codex, Cursor first (the established providers, in that order), then every other provider alphabetically by display name (Antigravity, Devin, Grok, …). The order is the array order in `AppContainer`, which seeds `LayoutStore`'s default provider order (and `resetToDefault`). A new provider slots into the alphabetical tail.
-- **Metric placement defaults:** when adding or changing a metric, confirm its four defaults with the owner before choosing — never pick silently:
-  1. enabled on/off (`DefaultLayout.metricIDs`),
-  2. Always Visible vs. On Demand — above the fold vs. behind the per-provider caret (`DefaultLayout.expandedMetricIDs`). Note: a provider always keeps at least one Always Visible row — the dashboard promotes all metrics when every one is marked On Demand, so a fully On Demand provider isn't possible; leave one metric Always Visible for the caret to appear,
-  3. pinned to the menu bar (`DefaultLayout.pinnedMetricIDs`),
-  4. order (within a provider, the `widgetDescriptors` declaration order).
+Conventions for modules under `Sources/OpenUsage/Providers/<Name>/`:
 
-## Running / Testing Changes
+- **Structure:** one folder per supported provider with an auth store, usage client, and mapper
+  conforming to `ProviderRuntime` — `refresh()` plus `hasLocalCredentials()`, the local-only credential
+  probe used by first-run and new-provider detection. Mirror the same local credential sources and
+  usability filters that `refresh()` starts with, reusing auth-store loaders instead of adding a second
+  credential-reading path. See [adding-a-provider.md](docs/adding-a-provider.md) and
+  [provider-enablement.md](docs/provider-enablement.md).
+- **Model pricing:** Claude, Codex, and Grok spend imputation uses the shared engine in
+  `Sources/OpenUsage/Pricing/`; OpenCode reads recorded costs from its local logs. The bundled
+  LiteLLM/models.dev snapshots and the supplement provide offline pricing, aliases, overrides, and
+  fast-variant multipliers. The supplement still contains Cursor-native historical entries, but Cursor
+  is not a supported provider on Linux. See [pricing.md](docs/pricing.md).
+- **Tray order:** the dashboard orders Claude, Codex, Grok, and OpenCode first, then any other IDs
+  alphabetically. Keep `provider_rank` in `linux/tray/src/ui/dashboard.rs` aligned when adding a
+  supported provider.
 
-- There is no hot reload. The app is a long-lived menu-bar process, so **every code change requires a full rebuild and restart of the running app** to take effect — kill the running instance, rebuild, and relaunch before testing.
+## Building and Testing
+
+```sh
+swift build
+swift test
+
+cd linux/tray
+cargo build
+cargo test
+```
+
+On Arch Linux, use `~/.local/bin/swift-linux` in place of `swift`; see
+[linux-port.md](docs/linux-port.md) for the unsupported-toolchain setup and wrapper.
+
+There is no hot reload. For the CLI, rebuild and run `.build/debug/openusage`. For the persistent tray,
+rebuild under `linux/tray`, stop the running process, and launch
+`./target/debug/openusage-tray` again.
 
 ## Pull Requests
 
@@ -70,10 +88,6 @@ Every PR description must follow this structure so reviewers can skim it quickly
 
 ## Error Handling
 
-Always fail loudly into error logging (log file, PostHog) and show friendly errors to the user. Do not add silent fallbacks that hide real problems. Only validate at system boundaries (user input, external APIs); trust internal code and framework guarantees.
-
-## UI
-
-- Use title case for any hardcoded copy used as a title.
-- Match the existing design language; OpenUsage has a specific look and feel.
-- Only add tooltips (`hoverTooltip`) when explicitly asked to. Don't add them proactively to new controls.
+Always fail loudly into error logging and show friendly errors to the user. Do not add silent fallbacks
+that hide real problems. Only validate at system boundaries (user input, external APIs); trust internal
+code and framework guarantees.

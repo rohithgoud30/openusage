@@ -1,76 +1,35 @@
-# Build macOS Apps — Skills Bundle
+# Agent Skills
 
-Local skills bundle ported from OpenAI's Codex plugin
-[`openai/plugins/build-macos-apps`](https://github.com/openai/plugins/tree/main/plugins/build-macos-apps).
-Packages macOS-first development workflows (Xcode, Swift, SwiftPM, SwiftUI,
-AppKit, signing, telemetry) as agent skills.
+Local skills bundle for this repository. `.claude` is a symlink to `.agents/`, so
+Claude Code and Codex both find these.
+
+`AGENTS.md` at the repository root is the source of truth for how to work in this
+codebase; skills here are task-specific helpers, not general guidance.
 
 ## Layout
 
 ```text
 .agents/
-├── README.md              # this file
+├── README.md                    # this file
 └── skills/
-    ├── appkit-interop/SKILL.md            (+ references/*.md)
-    ├── build-run-debug/SKILL.md           (+ references/build-script.md)
-    ├── liquid-glass/SKILL.md
-    ├── packaging-notarization/SKILL.md
-    ├── signing-entitlements/SKILL.md
-    ├── swiftpm-macos/SKILL.md
-    ├── swiftui-patterns/SKILL.md          (+ references/*.md)
-    ├── telemetry/SKILL.md
-    ├── test-triage/SKILL.md
-    ├── view-refactor/SKILL.md
-    ├── window-management/SKILL.md
-    │
-    ├── build-and-run-macos-app/SKILL.md   # ex-slash-command
-    ├── fix-codesign-error/SKILL.md        # ex-slash-command
-    └── test-macos-app/SKILL.md            # ex-slash-command
+    └── pricing-update/SKILL.md  # sync the pricing supplement with Cursor's published rates
 
-.claude -> .agents                          # symlink so Claude Code finds them
+.claude -> .agents               # symlink so Claude Code finds them
 ```
 
-## Conversion notes (vs the source plugin)
+## History
 
-| Source (Codex plugin)            | This bundle                                       |
-| -------------------------------- | ------------------------------------------------- |
-| `.codex-plugin/plugin.json`      | Not needed — flat `.agents/` layout, no manifest. |
-| `agents/openai.yaml`             | Skipped — Codex-surface-specific agent metadata, no analog elsewhere. |
-| `skills/<name>/SKILL.md`         | Copied 1:1 (frontmatter is already compatible).   |
-| `skills/<name>/references/*`     | Copied 1:1.                                       |
-| `commands/<name>.md`             | Re-shaped as `skills/<name>/SKILL.md` with `disable-model-invocation: true`. |
-| `assets/` (icon, svg)            | Skipped — no manifest references them.            |
-| `.codex/environments/environment.toml` wiring | Stripped — that wired up Codex's project Run button, which doesn't exist in Cursor or Claude Code. The `script/build_and_run.sh` entrypoint stayed; the env file did not. |
+This bundle previously vendored a large set of macOS-first skills (Xcode, AppKit,
+SwiftUI, Liquid Glass, code signing, notarization, and macOS test triage), ported
+from OpenAI's `build-macos-apps` Codex plugin. The macOS application was removed
+when this fork became Linux-only, so those skills were deleted along with it —
+they described tooling that no longer applies to anything in this repository, and
+leaving them in place would have pointed future agent sessions at a codebase that
+does not exist here.
 
-### Run entrypoint
+`pricing-update` is kept because pricing is platform-neutral: it maintains
+`Sources/OpenUsage/Resources/pricing_supplement.json`, which the shared pricing
+engine reads on every platform. It pairs with `script/update_pricing_snapshots.sh`.
 
-The `build-run-debug` and `build-and-run-macos-app` skills create a project-local
-`script/build_and_run.sh` as the single kill + build + run entrypoint. Invoke
-it directly from a terminal, or wrap it in your editor's task system
-(`.vscode/tasks.json`, an Xcode scheme run action, a `Makefile` target, etc.)
-if you want a one-click Run.
-
-## Scope
-
-Inherited from the source plugin — these skills cover:
-
-- discovering local Xcode workspaces, projects, and Swift packages
-- building/running macOS apps with shell-first Xcode/Swift workflows
-- one project-local `script/build_and_run.sh` entrypoint
-- native macOS SwiftUI scenes, menus, settings, toolbars, multiwindow flows
-- modern Liquid Glass design-system patterns
-- bridging into AppKit for representables, responder-chain, panels
-- refactoring large macOS view files
-- lightweight `os.Logger` instrumentation + `log stream` verification
-- triaging failing unit / integration / UI-hosted macOS tests
-- signing, entitlements, hardened runtime, Gatekeeper diagnosis
-- packaging and notarization prep
-
-Not covered: iOS / watchOS / tvOS, desktop UI automation, App Store Connect
-releases, pixel-perfect visual design.
-
-## Source attribution
-
-- Original Codex plugin: <https://github.com/openai/plugins/tree/main/plugins/build-macos-apps>
-- Upstream author: OpenAI (`support@openai.com`)
-- License: MIT (inherited from the source plugin)
+`skills-lock.json` at the repository root tracks externally-sourced skills. Every
+entry it held was one of the removed macOS skills, so it is now empty.

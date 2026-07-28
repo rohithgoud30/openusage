@@ -1,5 +1,7 @@
 # Cursor Enterprise Included and On-Demand Usage
 
+> Historical research note from the pre-Linux-port macOS app; kept for context, not a description of current behavior.
+
 ## Problem
 
 Cursor Enterprise accounts can return no usable `planUsage` from

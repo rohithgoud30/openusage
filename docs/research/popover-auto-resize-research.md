@@ -1,11 +1,10 @@
 # Smooth Content-Driven Auto-Resize for the Custom Menu-Bar Panel
 
+> Historical research note from the pre-Linux-port macOS app; kept for context, not a description of current behavior.
+
 > **Historical / superseded.** This 2026-06-25 research preceded the coordinated content-driven panel
-> resize that shipped later that day and was subsequently refined. See the current
-> [AppKit bridge](../architecture.md#the-appkit-bridge),
-> [`DashboardView.swift`](../../Sources/OpenUsage/Views/DashboardView.swift),
-> [`PanelHeightCoordinator.swift`](../../Sources/OpenUsage/Views/PanelHeightCoordinator.swift), and
-> [`PanelHeightController.swift`](../../Sources/OpenUsage/App/PanelHeightController.swift). The rejected
+> resize that shipped later that day and was subsequently refined. The former `DashboardView.swift`,
+> `PanelHeightCoordinator.swift`, and `PanelHeightController.swift` implemented that work. The rejected
 > approaches and proposed file map below are preserved as historical research, not current setup
 > instructions.
 

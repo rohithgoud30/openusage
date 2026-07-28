@@ -1,33 +1,32 @@
 # Command-Line Interface
 
-OpenUsage ships a one-shot `openusage` command for agents and scripts. It prints the documented
-[`/v1/limits`](local-http-api.md#get-v1limits) JSON and exits; it never launches or leaves the menu-bar
-app running. The output contains stable scalar limits and balances, not UI rows, colors, subtitles,
-charts, or spend-history tiles.
+`openusage` is a one-shot command for agents and scripts. It prints
+[`openusage.limits.v1`](local-http-api.md#limits-response-shape) JSON and exits.
 
 ```sh
-openusage                 # every enabled provider, refreshing stale cache entries
-openusage codex           # one provider, refreshing when its cache is stale
-openusage codex --force   # refresh through the shared provider engine, cache, print, exit
+openusage                 # every enabled provider, refreshing missing or stale entries
+openusage codex           # one provider
+openusage codex --force   # bypass freshness, refresh, cache, print, exit
 ```
 
-The command and app import the same providers, authentication stores, pricing, refresh coordinator, and
-snapshot cache. A normal read reuses snapshots less than five minutes old and refreshes missing or stale
-ones. `--force` is the CLI equivalent of the app's manual refresh: it bypasses that freshness gate and
-writes successful results to the same cache. Credentials are used locally and never appear in the output.
+The command uses the same provider runtimes, authentication, pricing, and snapshot cache as the core.
+Normal reads reuse snapshots less than five minutes old. `--force` performs a real provider refresh
+regardless of cache age.
 
-A provider argument names providers by plain string matching, exactly like the
-[local HTTP API](local-http-api.md): an exact provider ID names that provider, and a family ID
-(`claude`, `codex`) names every account card of that family — with one account that's exactly the one
-card, so existing usage keeps working unchanged as multi-account support arrives. The output envelope
-contains every matched provider; an ID that names nothing exits with an error. There is no aliasing
-or account-picking logic.
+A provider argument is matched as a stable ID. A family ID such as `claude` names every account card
+in that family. Unknown options or provider IDs exit with an error.
 
 ## Install on `PATH`
 
-In OpenUsage, open **Settings → Command Line** and click **Install…**. After the standard macOS
-administrator prompt, `openusage` is available globally in new terminal sessions. The installed symlink
-points to the signed helper inside OpenUsage, so in-place app updates also update the command.
+A source build places the release executable at `.build/release/openusage`. Either invoke it there or
+link it into a directory already on `PATH`:
+
+```sh
+ln -s /absolute/path/to/openusage/.build/release/openusage ~/.local/bin/openusage
+```
+
+Use an absolute source path and ensure `~/.local/bin` is on `PATH`. The local Arch `PKGBUILD` under
+`linux/packaging/` installs it as `/usr/bin/openusage`.
 
 Exit codes are `0` for success, `2` for invalid arguments or an unknown provider, and `4` when a
-refresh or local read fails.
+refresh or local read has warnings or fails.
