@@ -12,7 +12,7 @@ use crate::rfc3339::{format_relative, format_reset, parse_rfc3339_utc};
 use crate::settings::{Density, TraySettings, UsageDisplay};
 use crate::tray::{display_key, format_value};
 
-use super::icons::provider_icon_texture;
+use super::icons::build_provider_icon;
 use super::meter::build_meter;
 use super::provider_links::build_provider_link_buttons;
 use super::provider_metrics::{has_extra_usage, partition_provider_metrics, ProviderMetric};
@@ -143,18 +143,15 @@ fn build_header(provider_id: &str, provider: &ProviderLimits, density: Density) 
     header.set_margin_start(8);
     header.set_margin_end(8);
 
-    if let Some(texture) = provider_icon_texture(provider_id) {
-        let icon = gtk4::Picture::for_paintable(&texture);
-        icon.set_alternative_text(Some(&format!("{} icon", provider.display_name)));
-        icon.set_content_fit(gtk4::ContentFit::Contain);
-        let icon_size = match density {
-            Density::Compact => 14,
-            Density::Comfortable => 16,
-        };
-        icon.set_size_request(icon_size, icon_size);
-        icon.set_can_shrink(true);
-        header.append(&icon);
-    }
+    let icon_size = match density {
+        Density::Compact => 14,
+        Density::Comfortable => 16,
+    };
+    header.append(&build_provider_icon(
+        provider_id,
+        &provider.display_name,
+        icon_size,
+    ));
 
     let name = gtk4::Label::new(Some(&provider.display_name));
     name.add_css_class("heading");

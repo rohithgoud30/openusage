@@ -2,6 +2,7 @@ use super::{bounded_left_text, meter_fill_fraction, should_show_pace_note, unbou
 use crate::model::{LimitResource, ResourceKind};
 use crate::pace::MeterSeverity;
 use crate::settings::UsageDisplay;
+use crate::ui::icons::{provider_icon_fallback_color, resolve_provider_icon_color};
 
 #[test]
 fn bounded_metrics_are_formatted_as_amount_left() {
@@ -76,6 +77,19 @@ fn healthy_pacing_is_hidden_by_default_but_can_be_forced_visible() {
     assert!(should_show_pace_note(Some(MeterSeverity::Warning), false));
     assert!(should_show_pace_note(Some(MeterSeverity::Critical), false));
     assert!(should_show_pace_note(Some(MeterSeverity::Normal), true));
+}
+
+#[test]
+fn provider_icon_color_uses_named_color_or_fallback() {
+    let named = gtk4::gdk::RGBA::new(0.8, 0.7, 0.6, 1.0);
+    assert_eq!(
+        resolve_provider_icon_color(|name| (name == "view_fg_color").then_some(named)),
+        named
+    );
+    assert_eq!(
+        resolve_provider_icon_color(|_| None),
+        provider_icon_fallback_color()
+    );
 }
 
 fn resource(kind: ResourceKind, unit: &str) -> LimitResource {

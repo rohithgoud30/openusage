@@ -1,9 +1,8 @@
 use gtk4::cairo::{Context, FontSlant, FontWeight, Format, ImageSurface};
 use gtk4::gdk;
-use gtk4::prelude::*;
 use ksni::Icon;
 
-use super::icons::embedded_icon_png;
+use super::icons::{decode_icon_mask, paint_icon_mask};
 
 const OUTPUT_HEIGHTS: [i32; 2] = [24, 48];
 const LOGICAL_HEIGHT: f64 = 24.0;
@@ -27,7 +26,7 @@ pub struct PinnedMetric {
 }
 
 pub fn render(pinned: &[PinnedMetric]) -> Vec<Icon> {
-    let brand = match decode_icon("openusage") {
+    let brand = match decode_icon_mask("openusage") {
         Ok(surface) => Some(surface),
         Err(error) => {
             eprintln!("Could not prepare the embedded OpenUsage tray icon: {error}");
@@ -120,8 +119,16 @@ fn render_at_height(
     };
     let brand_y = (f64::from(height) - brand_side) / 2.0;
     if let Some(brand) = brand {
-        paint_mask(&context, brand, brand_x, brand_y, brand_side, GLYPH_INSET)
-            .map_err(|error| error.to_string())?;
+        paint_icon_mask(
+            &context,
+            brand,
+            brand_x,
+            brand_y,
+            brand_side,
+            GLYPH_INSET,
+            &foreground_color(),
+        )
+        .map_err(|error| error.to_string())?;
     } else {
         paint_fallback_glyph(&context, brand_x, brand_y, brand_side)
             .map_err(|error| error.to_string())?;
@@ -133,14 +140,15 @@ fn render_at_height(
         let provider_y = (f64::from(height) - provider_side) / 2.0;
         let mut x = brand_x + brand_side + BRAND_GROUP_GAP * scale;
         for (index, (metric, text, extents, text_width)) in measured_groups.iter().enumerate() {
-            match decode_icon(&metric.provider_id) {
-                Ok(provider_icon) => paint_mask(
+            match decode_icon_mask(&metric.provider_id) {
+                Ok(provider_icon) => paint_icon_mask(
                     &context,
                     &provider_icon,
                     x,
                     provider_y,
                     provider_side,
                     PROVIDER_INSET,
+                    &foreground_color(),
                 )
                 .map_err(|error| error.to_string())?,
                 Err(error) => {
@@ -169,59 +177,13 @@ fn render_at_height(
     surface_to_icon(&mut surface, width, height)
 }
 
-fn decode_icon(provider_id: &str) -> Result<ImageSurface, String> {
-    let png = embedded_icon_png(provider_id)
-        .ok_or_else(|| format!("no embedded icon exists for provider {provider_id}"))?;
-    let texture = gdk::Texture::from_bytes(&glib::Bytes::from_static(png))
-        .map_err(|error| error.to_string())?;
-    let width = texture.width();
-    let height = texture.height();
-    if width <= 0 || height <= 0 {
-        return Err(format!(
-            "embedded {provider_id} icon decoded to invalid dimensions {width}x{height}"
-        ));
-    }
-    let stride = Format::ARgb32
-        .stride_for_width(width as u32)
-        .map_err(|error| error.to_string())?;
-    let buffer_len = (stride as usize)
-        .checked_mul(height as usize)
-        .ok_or_else(|| format!("embedded {provider_id} icon dimensions overflowed"))?;
-    let mut pixels = vec![0; buffer_len];
-    texture.download(&mut pixels, stride as usize);
-    ImageSurface::create_for_data(pixels, Format::ARgb32, width, height, stride)
-        .map_err(|error| error.to_string())
-}
-
 fn configure_text(context: &Context, scale: f64) {
     context.select_font_face("Sans", FontSlant::Normal, FontWeight::Bold);
     context.set_font_size(FONT_SIZE * scale);
 }
 
-fn paint_mask(
-    context: &Context,
-    mask: &ImageSurface,
-    x: f64,
-    y: f64,
-    side: f64,
-    inset: f64,
-) -> Result<(), gtk4::cairo::Error> {
-    let inset_pixels = side * inset;
-    let available = side - inset_pixels * 2.0;
-    let source_width = f64::from(mask.width());
-    let source_height = f64::from(mask.height());
-    let source_side = source_width.max(source_height);
-    let scale = available / source_side;
-    let centered_x = x + inset_pixels + (available - source_width * scale) / 2.0;
-    let centered_y = y + inset_pixels + (available - source_height * scale) / 2.0;
-
-    context.save()?;
-    context.translate(centered_x, centered_y);
-    context.scale(scale, scale);
-    context.set_source_rgba(FOREGROUND, FOREGROUND, FOREGROUND, 1.0);
-    let mask_result = context.mask_surface(mask, 0.0, 0.0);
-    let restore_result = context.restore();
-    mask_result.and(restore_result)
+fn foreground_color() -> gdk::RGBA {
+    gdk::RGBA::new(FOREGROUND as f32, FOREGROUND as f32, FOREGROUND as f32, 1.0)
 }
 
 fn paint_fallback_glyph(
