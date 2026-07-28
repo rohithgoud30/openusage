@@ -28,33 +28,33 @@ final class MenuBarPrivacyStoreTests: XCTestCase {
         )
     }
 
-    func testDefaultsOffAndNotConcealing() {
+    func testDefaultsOffAndNotConcealing() async {
         let store = makeStore("default", captured: { true })
         XCTAssertFalse(store.hideUsageWhileScreenSharing)
         XCTAssertFalse(store.screenIsCaptured)
         XCTAssertFalse(store.concealUsage)
     }
 
-    func testCaptureAloneDoesNotConceal() {
+    func testCaptureAloneDoesNotConceal() async {
         let store = makeStore("captureOnly", captured: { true })
         store.refreshCaptureState()
         XCTAssertFalse(store.concealUsage, "A capture with the setting off must not conceal")
     }
 
-    func testSettingAloneDoesNotConceal() {
+    func testSettingAloneDoesNotConceal() async {
         let store = makeStore("settingOnly", captured: { false })
         store.hideUsageWhileScreenSharing = true
         XCTAssertFalse(store.concealUsage, "The setting without an active capture must not conceal")
     }
 
-    func testEnablingDuringCaptureConcealsImmediately() {
+    func testEnablingDuringCaptureConcealsImmediately() async {
         let store = makeStore("enableDuringCapture", captured: { true })
         store.hideUsageWhileScreenSharing = true
         XCTAssertTrue(store.screenIsCaptured, "Enabling runs an immediate check, not just the poll")
         XCTAssertTrue(store.concealUsage)
     }
 
-    func testConcealFollowsCaptureTransitions() {
+    func testConcealFollowsCaptureTransitions() async {
         // A reference box rather than a captured `var` — the probe closure crosses into the store,
         // and mutating a captured local after a sendable capture warns under strict concurrency.
         final class CaptureFlag { var isOn = false }
@@ -72,7 +72,7 @@ final class MenuBarPrivacyStoreTests: XCTestCase {
         XCTAssertFalse(store.concealUsage)
     }
 
-    func testDisablingClearsCaptureStateImmediately() {
+    func testDisablingClearsCaptureStateImmediately() async {
         let store = makeStore("disableClears", captured: { true })
         store.hideUsageWhileScreenSharing = true
         XCTAssertTrue(store.concealUsage)
@@ -82,7 +82,7 @@ final class MenuBarPrivacyStoreTests: XCTestCase {
         XCTAssertFalse(store.concealUsage)
     }
 
-    func testSettingPersistsAcrossStores() {
+    func testSettingPersistsAcrossStores() async {
         let defaults = makeDefaults("persist")
         makeStore("persistFirst", defaults: defaults, captured: { true }).hideUsageWhileScreenSharing = true
 
@@ -93,7 +93,7 @@ final class MenuBarPrivacyStoreTests: XCTestCase {
         XCTAssertTrue(relaunched.concealUsage)
     }
 
-    func testStaleNotificationAfterDisableCannotReconceal() {
+    func testStaleNotificationAfterDisableCannotReconceal() async {
         let store = makeStore("staleEvent", captured: { true })
         store.hideUsageWhileScreenSharing = true
         store.hideUsageWhileScreenSharing = false

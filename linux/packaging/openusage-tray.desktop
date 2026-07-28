@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=OpenUsage
+Comment=View AI provider usage and limits
+Exec=openusage-tray
+Icon=openusage-tray
+Categories=Utility;
+Terminal=false

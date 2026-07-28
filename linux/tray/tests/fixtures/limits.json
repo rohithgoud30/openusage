@@ -1,0 +1,61 @@
+{
+  "schema": "openusage.limits.v1",
+  "generatedAt": "2026-07-27T20:05:00.000Z",
+  "providers": {
+    "claude": {
+      "displayName": "Claude",
+      "plan": "Team 5x",
+      "fetchedAt": "2026-07-27T20:00:30.000Z",
+      "expiresAt": "2026-07-27T20:05:30.000Z",
+      "stale": false,
+      "resources": {
+        "session": { "kind": "consumption", "unit": "percent", "used": 42.0, "limit": 100.0, "remaining": 58.0, "utilization": 0.42, "resetsAt": "2026-07-27T22:00:00.000Z", "windowSeconds": 18000.0 },
+        "weekly": { "kind": "consumption", "unit": "percent", "used": 61.0, "limit": 100.0, "remaining": 39.0, "utilization": 0.61, "resetsAt": "2026-08-01T00:00:00.000Z", "windowSeconds": 604800.0 },
+        "sonnet": { "kind": "consumption", "unit": "percent", "used": 12.0, "limit": 100.0, "remaining": 88.0, "utilization": 0.12 },
+        "fable": { "kind": "consumption", "unit": "percent", "used": 5.0, "limit": 100.0, "remaining": 95.0, "utilization": 0.05 },
+        "extraUsage": { "kind": "consumption", "unit": "usd", "used": 12.5, "limit": 100.0, "remaining": 87.5, "utilization": 0.125 }
+      }
+    },
+    "codex": {
+      "displayName": "Codex",
+      "plan": "Pro 20x",
+      "fetchedAt": "2026-07-27T19:55:00.000Z",
+      "expiresAt": "2026-07-27T20:00:00.000Z",
+      "stale": true,
+      "resources": {
+        "session": { "kind": "consumption", "unit": "percent", "used": 30.0, "limit": 100.0, "remaining": 70.0, "utilization": 0.3, "resetsAt": "2026-07-27T23:00:00.000Z", "windowSeconds": 18000.0 },
+        "weekly": { "kind": "consumption", "unit": "percent", "used": 55.0, "limit": 100.0, "remaining": 45.0, "utilization": 0.55, "resetsAt": "2026-08-03T00:00:00.000Z", "windowSeconds": 604800.0 },
+        "spark": { "kind": "consumption", "unit": "percent", "used": 8.0, "limit": 100.0, "remaining": 92.0, "utilization": 0.08 },
+        "sparkWeekly": { "kind": "consumption", "unit": "percent", "used": 20.0, "limit": 100.0, "remaining": 80.0, "utilization": 0.2 },
+        "credits": { "kind": "balance", "unit": "credits", "available": 821.0 },
+        "creditValue": { "kind": "balance", "unit": "usd", "available": 8.21 },
+        "rateLimitResets": { "kind": "balance", "unit": "resets", "available": 2.0, "expiresAt": ["2026-07-27T23:00:00.000Z", "2026-08-03T00:00:00.000Z"] }
+      }
+    },
+    "grok": {
+      "displayName": "Grok",
+      "plan": "SuperGrok",
+      "fetchedAt": "2026-07-27T20:02:00.000Z",
+      "expiresAt": "2026-07-27T20:07:00.000Z",
+      "stale": false,
+      "resources": {
+        "weekly": { "kind": "consumption", "unit": "percent", "used": 18.0, "limit": 100.0, "remaining": 82.0, "utilization": 0.18, "resetsAt": "2026-08-01T00:00:00.000Z", "windowSeconds": 604800.0 }
+      }
+    },
+    "opencode": {
+      "displayName": "OpenCode",
+      "fetchedAt": "2026-07-27T20:01:00.000Z",
+      "expiresAt": "2026-07-27T20:06:00.000Z",
+      "stale": false,
+      "resources": {
+        "session": { "kind": "consumption", "unit": "usd", "used": 4.2, "limit": 25.0, "remaining": 20.8, "utilization": 0.168, "estimated": true },
+        "weekly": { "kind": "consumption", "unit": "usd", "used": 30.0, "limit": 100.0, "remaining": 70.0, "utilization": 0.3, "estimated": true, "resetsAt": "2026-08-01T00:00:00.000Z", "windowSeconds": 604800.0 },
+        "monthly": { "kind": "consumption", "unit": "usd", "used": 120.0, "limit": 500.0, "remaining": 380.0, "utilization": 0.24, "estimated": true, "resetsAt": "2026-08-01T00:00:00.000Z", "windowSeconds": 2592000.0 }
+      }
+    }
+  },
+  "errors": [
+    { "providerId": "antigravity", "message": "Antigravity is unsupported on Linux: its credentials come from the macOS Keychain, which has no Linux equivalent." },
+    { "providerId": "cursor", "message": "Cursor is unsupported on Linux: its credentials come from the macOS Keychain, which has no Linux equivalent." }
+  ]
+}

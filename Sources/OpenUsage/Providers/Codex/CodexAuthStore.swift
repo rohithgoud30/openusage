@@ -97,7 +97,7 @@ struct CodexAuthStore: Sendable {
     init(
         environment: EnvironmentReading = ProcessEnvironmentReader(),
         files: TextFileAccessing = LocalTextFileAccessor(),
-        keychain: KeychainAccessing = SecurityKeychainAccessor(),
+        keychain: KeychainAccessing = SecretServiceKeychainAccessor(),
         now: @escaping @Sendable () -> Date = Date.init
     ) {
         self.environment = environment
@@ -217,4 +217,3 @@ private extension CodexAuthState.Source {
         return false
     }
 }
-

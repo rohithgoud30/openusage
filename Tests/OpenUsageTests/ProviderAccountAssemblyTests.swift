@@ -13,7 +13,7 @@ final class ProviderAccountAssemblyTests: XCTestCase {
         return defaults
     }
 
-    func testResolvedFamiliesFeedIdentityKeysAndTheRegistry() throws {
+    func testResolvedFamiliesFeedIdentityKeysAndTheRegistry() async throws {
         let defaults = makeScratchDefaults()
         let store = ProviderAccountsStore(defaults: defaults)
         let observer = DefaultAccountObserver(
@@ -42,7 +42,7 @@ final class ProviderAccountAssemblyTests: XCTestCase {
     /// A family whose home facts aren't readable this launch (first Finder/Dock launch racing a
     /// slow shell) is left out of the pass entirely: not observed, not reconciled — while a family
     /// whose home override is already in the process environment still resolves.
-    func testFamiliesOutsideThePassAreNeitherObservedNorReconciled() {
+    func testFamiliesOutsideThePassAreNeitherObservedNorReconciled() async {
         let defaults = makeScratchDefaults()
         let store = ProviderAccountsStore(defaults: defaults)
         let observer = DefaultAccountObserver(
@@ -78,7 +78,7 @@ final class ProviderAccountAssemblyTests: XCTestCase {
         )
     }
 
-    func testADistinctConfigDirAccountMintsAHashedRecordAndAnExtraCard() throws {
+    func testADistinctConfigDirAccountMintsAHashedRecordAndAnExtraCard() async throws {
         let defaults = makeScratchDefaults()
         let store = ProviderAccountsStore(defaults: defaults)
         let observer = DefaultAccountObserver(
@@ -116,7 +116,7 @@ final class ProviderAccountAssemblyTests: XCTestCase {
         XCTAssertTrue(assembly.defaultClaudeExtraLogRoots.isEmpty)
     }
 
-    func testASameAccountConfigDirFoldsOntoTheDefaultCardAsALogRoot() throws {
+    func testASameAccountConfigDirFoldsOntoTheDefaultCardAsALogRoot() async throws {
         let defaults = makeScratchDefaults()
         let store = ProviderAccountsStore(defaults: defaults)
         let observer = DefaultAccountObserver(
@@ -146,7 +146,7 @@ final class ProviderAccountAssemblyTests: XCTestCase {
         XCTAssertEqual(Set(record.sources.map(\.kind)), [.defaultHome, .configDir])
     }
 
-    func testAnUnresolvedDefaultLoginSkipsCandidatesThisLaunch() {
+    func testAnUnresolvedDefaultLoginSkipsCandidatesThisLaunch() async {
         let defaults = makeScratchDefaults()
         let store = ProviderAccountsStore(defaults: defaults)
         let observer = DefaultAccountObserver(
@@ -177,7 +177,7 @@ final class ProviderAccountAssemblyTests: XCTestCase {
         XCTAssertTrue(store.records.isEmpty)
     }
 
-    func testNoDefaultLoginStillAcceptsAConfigDirOnlyAccount() throws {
+    func testNoDefaultLoginStillAcceptsAConfigDirOnlyAccount() async throws {
         let defaults = makeScratchDefaults()
         let store = ProviderAccountsStore(defaults: defaults)
         let observer = DefaultAccountObserver(
@@ -205,7 +205,7 @@ final class ProviderAccountAssemblyTests: XCTestCase {
         )
     }
 
-    func testARenameNeverBakesIntoTheCardOnlyTheResolverCarriesIt() throws {
+    func testARenameNeverBakesIntoTheCardOnlyTheResolverCarriesIt() async throws {
         let defaults = makeScratchDefaults()
         let store = ProviderAccountsStore(defaults: defaults)
         let observer = DefaultAccountObserver(
@@ -242,7 +242,7 @@ final class ProviderAccountAssemblyTests: XCTestCase {
         XCTAssertEqual(reloadedStore.resolvedDisplayName(cardID: cardID), "Work Max")
     }
 
-    func testNothingObservedLeavesRegistryAndKeysEmpty() {
+    func testNothingObservedLeavesRegistryAndKeysEmpty() async {
         let defaults = makeScratchDefaults()
         let store = ProviderAccountsStore(defaults: defaults)
         let observer = DefaultAccountObserver(

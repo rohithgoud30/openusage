@@ -43,7 +43,7 @@ final class WidgetDataStore {
     /// Where a fired milestone is delivered: `(idPrefix, title, subtitle, body) -> Bool`. The Bool is
     /// whether it was actually delivered (authorized + scheduled); on false the caller leaves the
     /// milestone un-marked so it retries next pass. Injected so tests can record posts without a live
-    /// notification center; defaults to the shared `AppNotifications`.
+    /// notification center; the Linux tray injects delivery when it supports desktop notifications.
     private let postNotification: @MainActor (String, String, String, String) async -> Bool
 
     private static let meterStyleKey = "meterStyle"
@@ -142,8 +142,9 @@ final class WidgetDataStore {
         self.slowProviderRefreshThreshold = slowProviderRefreshThreshold
         self.notificationSettings = notificationSettings
         self.postNotification = postNotification
-            ?? { idPrefix, title, subtitle, body in
-                await AppNotifications.shared.post(idPrefix: idPrefix, title: title, subtitle: subtitle, body: body)
+            ?? { _, _, _, _ in
+                AppLog.warn(.notifications, "desktop notification delivery is unavailable in the Linux core")
+                return false
             }
         self.providerIdentityKeys = providerIdentityKeys
         self.resolveDisplayName = resolveDisplayName

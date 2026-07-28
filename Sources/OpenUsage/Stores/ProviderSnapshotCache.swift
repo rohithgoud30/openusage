@@ -1,5 +1,4 @@
 import Foundation
-import os
 
 struct ProviderSnapshotCache {
     private struct Payload: Codable {
@@ -17,15 +16,19 @@ struct ProviderSnapshotCache {
     /// MainActor. The blob is decoded at most once per cache instance (first access); writes update the
     /// mirror and persist through. Lock-backed so the value-type cache memoizes across calls and stays
     /// safe to share.
-    private let memo = OSAllocatedUnfairLock<Payload?>(initialState: nil)
+    private final class State: @unchecked Sendable {
+        let lock = NSLock()
+        var payload: Payload?
+        var sessionWrites: Set<String> = []
+    }
+
+    private let state = State()
 
     /// Provider IDs whose snapshot was written by `store` *during this cache instance's lifetime* (i.e.
     /// this running session). The freshness gate (`snapshot(providerID:)`) trusts a snapshot only when
     /// its provider is in here — so a snapshot loaded from disk on launch is shown (via `loadSnapshots`)
     /// but never counts as fresh, forcing one refresh on the first post-launch pass. Lock-backed for the
     /// same reason as `memo`: the value-type cache shares it across copies and stays safe. See #697.
-    private let sessionWrites = OSAllocatedUnfairLock<Set<String>>(initialState: [])
-
     private let userDefaults: UserDefaults
     private let storageKey: String
     /// A snapshot written this session stays fresh for exactly one refresh interval, then expires so the
@@ -98,7 +101,9 @@ struct ProviderSnapshotCache {
         // written *this session* AND still be within TTL. A snapshot served from a previous session's
         // persisted blob is shown for instant paint but never gates a refresh, so every launch refetches
         // promptly instead of waiting out the previous session's remaining interval (#697).
-        let writtenThisSession = sessionWrites.withLock { $0.contains(providerID) }
+        state.lock.lock()
+        let writtenThisSession = state.sessionWrites.contains(providerID)
+        state.lock.unlock()
         let age = now().timeIntervalSince(snapshot.refreshedAt)
         let trusted = allowsPersistedFreshness || writtenThisSession
         let fresh = trusted && age < ttl
@@ -118,7 +123,9 @@ struct ProviderSnapshotCache {
         AppLog.debug(.cache, "write \(snapshot.providerID)")
         // Mark this provider as written *this session* so its snapshot now satisfies the freshness gate
         // (a launch-loaded snapshot never does — see `sessionWrites`).
-        sessionWrites.withLock { $0.insert(snapshot.providerID) }
+        state.lock.lock()
+        state.sessionWrites.insert(snapshot.providerID)
+        state.lock.unlock()
         var payload = loadPayload()
         payload.snapshots[snapshot.providerID] = snapshot
         // Stamp (or clear) the producing account alongside the entry. A nil identity must *clear* any
@@ -150,12 +157,19 @@ struct ProviderSnapshotCache {
     }
 
     private func loadPayload() -> Payload {
-        if let mirror = memo.withLock({ $0 }) { return mirror }
+        state.lock.lock()
+        if let mirror = state.payload {
+            state.lock.unlock()
+            return mirror
+        }
+        state.lock.unlock()
         // First access only: decode the persisted blob once, then mirror it. (Decoding outside the
         // lock keeps `self` out of the `@Sendable` closure; cache access is MainActor-serialized in
         // production, so the worst a race could do is decode twice into the same value — harmless.)
         let loaded = decodeStoredPayload()
-        memo.withLock { $0 = loaded }
+        state.lock.lock()
+        state.payload = loaded
+        state.lock.unlock()
         return loaded
     }
 
@@ -179,7 +193,9 @@ struct ProviderSnapshotCache {
     private func save(_ payload: Payload) {
         // Update the in-memory mirror first so subsequent reads see this write even if the encode
         // below fails (the running session stays correct; only persistence is best-effort).
-        memo.withLock { $0 = payload }
+        state.lock.lock()
+        state.payload = payload
+        state.lock.unlock()
         // Fail loudly: a swallowed encode error would silently drop a snapshot from the persisted
         // cache. No behavior change (the write is still best-effort), but the failure is now visible.
         do {

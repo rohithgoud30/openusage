@@ -9,7 +9,7 @@ import XCTest
 final class RefreshSettingTests: XCTestCase {
     // MARK: - Fixed cadence
 
-    func testCadenceIsFixedAtFiveMinutes() {
+    func testCadenceIsFixedAtFiveMinutes() async {
         XCTAssertEqual(RefreshSetting.defaultMinutes, 5)
         XCTAssertEqual(RefreshSetting.interval, 300)
     }

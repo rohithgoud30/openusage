@@ -84,7 +84,7 @@ final class CodexResetClaimTests: XCTestCase {
 
     // MARK: - Outcome decoding
 
-    func testConsumeOutcomeDecodesAllProtocolCodes() {
+    func testConsumeOutcomeDecodesAllProtocolCodes() async {
         func outcome(_ code: String, status: Int = 200) -> ResetClaimOutcome {
             CodexResetClaimService.outcome(fromConsume:
                 HTTPResponse(statusCode: status, headers: [:], body: Self.consumeBody(code: code)))
@@ -105,7 +105,7 @@ final class CodexResetClaimTests: XCTestCase {
 
     // MARK: - Expiry → credit-id matching
 
-    func testCreditMatchingByExpiry() throws {
+    func testCreditMatchingByExpiry() async throws {
         let body = try XCTUnwrap(ProviderParse.jsonObject(Self.listBody()))
         XCTAssertEqual(
             CodexResetClaimService.creditID(in: body, expiringAt: Self.expiry),
@@ -119,7 +119,7 @@ final class CodexResetClaimTests: XCTestCase {
         XCTAssertNil(CodexResetClaimService.creditID(in: body, expiringAt: Self.expiry.addingTimeInterval(3600)))
     }
 
-    func testCreditMatchingSkipsNonAvailableStatusButKeepsMissingStatus() throws {
+    func testCreditMatchingSkipsNonAvailableStatusButKeepsMissingStatus() async throws {
         let redeemed = try XCTUnwrap(ProviderParse.jsonObject(Self.listBody(status: "redeemed")))
         XCTAssertNil(CodexResetClaimService.creditID(in: redeemed, expiringAt: Self.expiry))
 

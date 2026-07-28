@@ -1,5 +1,5 @@
-import Darwin
 import Foundation
+import Glibc
 
 /// Disk policy for one JSONL parser. `namespace` identifies the provider/parser; the scanner adds a
 /// stable provider/home identity below it. Bump `schemaVersion` whenever the persisted item meaning
@@ -86,8 +86,7 @@ enum JSONLScanCachePaths {
     static let staleIdentityRetention: TimeInterval = 35 * 86_400
 
     static var defaultDirectory: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("OpenUsage/log-scan-cache", isDirectory: true)
+        XDGPaths.dataHome.appendingPathComponent("log-scan-cache", isDirectory: true)
     }
 
     static func identityDirectory(
@@ -429,13 +428,13 @@ actor JSONLScanCacheWriter {
             [.posixPermissions: 0o700],
             ofItemAtPath: url.deletingLastPathComponent().path
         )
-        let fd = Darwin.open(url.path, O_CREAT | O_RDWR | O_CLOEXEC, mode_t(S_IRUSR | S_IWUSR))
+        let fd = Glibc.open(url.path, O_CREAT | O_RDWR | O_CLOEXEC, mode_t(S_IRUSR | S_IWUSR))
         guard fd >= 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
         defer {
             flock(fd, LOCK_UN)
-            Darwin.close(fd)
+            Glibc.close(fd)
         }
-        guard Darwin.fchmod(fd, mode_t(S_IRUSR | S_IWUSR)) == 0 else {
+        guard Glibc.fchmod(fd, mode_t(S_IRUSR | S_IWUSR)) == 0 else {
             throw POSIXError(.init(rawValue: errno) ?? .EIO)
         }
         guard flock(fd, operation) == 0 else {

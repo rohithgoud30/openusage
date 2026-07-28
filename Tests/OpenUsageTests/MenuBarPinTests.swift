@@ -6,14 +6,14 @@ import XCTest
 /// disabled-provider handling, and persistence across relaunch.
 @MainActor
 final class MenuBarPinTests: XCTestCase {
-    func testNoPinsByDefault() {
+    func testNoPinsByDefault() async {
         let store = makeStore("default")
         XCTAssertTrue(store.pinnedMetricIDs.isEmpty)
         XCTAssertTrue(store.pinnedGroups.isEmpty)
         XCTAssertEqual(store.menuBarStyle, .text)
     }
 
-    func testPinUnpinPersistsAcrossReload() {
+    func testPinUnpinPersistsAcrossReload() async {
         let defaults = makeDefaults("persist")
         let store = LayoutStore(registry: makeRegistry(), defaults: defaults, storageKey: "layout")
 
@@ -28,7 +28,7 @@ final class MenuBarPinTests: XCTestCase {
         XCTAssertFalse(reloadedAgain.isPinned("a.m1"))
     }
 
-    func testPerProviderCapBlocksThirdPin() {
+    func testPerProviderCapBlocksThirdPin() async {
         let store = makeStore("perProvider")
         store.setPinned(true, for: "a.m1")
         store.setPinned(true, for: "a.m2")
@@ -42,7 +42,7 @@ final class MenuBarPinTests: XCTestCase {
         XCTAssertTrue(store.canPin("a.m1"))
     }
 
-    func testEachProviderCanPinUpToTwo() {
+    func testEachProviderCanPinUpToTwo() async {
         let store = makeStore("manyProviders")
         for provider in ["a", "b", "c", "d"] {
             store.setPinned(true, for: "\(provider).m1")
@@ -52,7 +52,7 @@ final class MenuBarPinTests: XCTestCase {
         XCTAssertEqual(store.pinnedMetricIDs.count, 8)
     }
 
-    func testPinDenialReasonsAndFooterNotice() {
+    func testPinDenialReasonsAndFooterNotice() async {
         let store = makeStore("denial")
         XCTAssertNil(store.pinDenialReason("a.m1"))
 
@@ -74,7 +74,7 @@ final class MenuBarPinTests: XCTestCase {
         XCTAssertEqual(store.pinNoticeShakeTrigger, 2)
     }
 
-    func testUnpinFreesAProviderSlot() {
+    func testUnpinFreesAProviderSlot() async {
         let store = makeStore("freeSlot")
         store.setPinned(true, for: "a.m1")
         store.setPinned(true, for: "a.m2")
@@ -84,7 +84,7 @@ final class MenuBarPinTests: XCTestCase {
         XCTAssertTrue(store.canPin("a.m3"))
     }
 
-    func testPinnedGroupsFollowCustomizeOrder() {
+    func testPinnedGroupsFollowCustomizeOrder() async {
         let store = makeStore("order")
         // Pin out of order; expect provider order (a before b) and metric order (m1 before m2).
         store.setPinned(true, for: "b.m2")
@@ -95,7 +95,7 @@ final class MenuBarPinTests: XCTestCase {
         XCTAssertEqual(store.pinnedGroups.map(\.provider.id), ["a", "b"])
     }
 
-    func testDisabledProviderPinsExcludedFromGroupsButKept() {
+    func testDisabledProviderPinsExcludedFromGroupsButKept() async {
         let store = LayoutStore(
             registry: makeRegistry(),
             defaults: makeDefaults("disabled"),
@@ -109,14 +109,14 @@ final class MenuBarPinTests: XCTestCase {
         XCTAssertTrue(store.isPinned("a.m1"))  // membership preserved while hidden
     }
 
-    func testResetToDefaultClearsPins() {
+    func testResetToDefaultClearsPins() async {
         let store = makeStore("reset")
         store.setPinned(true, for: "a.m1")
         store.resetToDefault()
         XCTAssertTrue(store.pinnedMetricIDs.isEmpty)
     }
 
-    func testMenuBarStylePersists() {
+    func testMenuBarStylePersists() async {
         let defaults = makeDefaults("style")
         let store = LayoutStore(registry: makeRegistry(), defaults: defaults, storageKey: "layout")
         store.menuBarStyle = .bars
@@ -125,7 +125,7 @@ final class MenuBarPinTests: XCTestCase {
         XCTAssertEqual(reloaded.menuBarStyle, .bars)
     }
 
-    func testInvalidPinnedIDsDroppedOnLoad() {
+    func testInvalidPinnedIDsDroppedOnLoad() async {
         let defaults = makeDefaults("invalid")
         defaults.set(["a.m1", "ghost.metric"], forKey: "layout.menuBarPins")
         let store = LayoutStore(registry: makeRegistry(), defaults: defaults, storageKey: "layout")

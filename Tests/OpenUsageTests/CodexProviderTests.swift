@@ -2,7 +2,7 @@ import XCTest
 @testable import OpenUsage
 
 final class CodexAuthStoreTests: XCTestCase {
-    func testParsesHexEncodedAuthPayload() {
+    func testParsesHexEncodedAuthPayload() async {
         let raw = #"{"tokens":{"access_token":"token"},"last_refresh":"2026-01-01T00:00:00.000Z"}"#
         let hex = raw.utf8.map { String(format: "%02x", $0) }.joined()
 
@@ -13,7 +13,7 @@ final class CodexAuthStoreTests: XCTestCase {
 
     // MARK: needsRefresh (issue #516 — refresh by JWT exp, not a hardcoded 8-day age)
 
-    func testValidFutureExpAccessTokenDoesNotNeedRefresh() {
+    func testValidFutureExpAccessTokenDoesNotNeedRefresh() async {
         // A JWT whose `exp` is comfortably in the future must NOT trigger a proactive refresh, even
         // when `last_refresh` is old/missing — the old 8-day rule refreshed a still-valid token and
         // tripped refresh_token_reused.
@@ -27,7 +27,7 @@ final class CodexAuthStoreTests: XCTestCase {
         XCTAssertFalse(store.needsRefresh(auth))
     }
 
-    func testNearExpiryAccessTokenNeedsRefresh() {
+    func testNearExpiryAccessTokenNeedsRefresh() async {
         // Within the 5-minute window of `exp` ⇒ refresh now.
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let store = CodexAuthStore(now: { now })
@@ -39,7 +39,7 @@ final class CodexAuthStoreTests: XCTestCase {
         XCTAssertTrue(store.needsRefresh(auth))
     }
 
-    func testNoExpClaimFallsBackToStaleLastRefresh() {
+    func testNoExpClaimFallsBackToStaleLastRefresh() async {
         // No decodable `exp` ⇒ fall back to the 8-day `last_refresh` rule; 9 days old ⇒ refresh.
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let store = CodexAuthStore(now: { now })
@@ -52,7 +52,7 @@ final class CodexAuthStoreTests: XCTestCase {
         XCTAssertTrue(store.needsRefresh(auth))
     }
 
-    func testNoExpClaimAndNoLastRefreshDoesNotForceRefresh() {
+    func testNoExpClaimAndNoLastRefreshDoesNotForceRefresh() async {
         // A brand-new login (no readable `exp`, no `last_refresh`) must NOT be forced to refresh — the
         // old code returned true here and refreshed immediately on first launch.
         let now = Date(timeIntervalSince1970: 1_800_000_000)
@@ -75,7 +75,7 @@ final class CodexAuthStoreTests: XCTestCase {
         return "\(header).\(payload).sig"
     }
 
-    func testUsesCodexHomeAuthPathBeforeDefaultPaths() {
+    func testUsesCodexHomeAuthPathBeforeDefaultPaths() async {
         let files = FakeFiles([
             "/tmp/codex-home/auth.json": #"{"tokens":{"access_token":"token"}}"#
         ])
@@ -93,7 +93,7 @@ final class CodexAuthStoreTests: XCTestCase {
 }
 
 final class CodexUsageMapperTests: XCTestCase {
-    func testFreshSessionWindowPreservesReportedOnePercent() throws {
+    func testFreshSessionWindowPreservesReportedOnePercent() async throws {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let body = Data("""
         {
@@ -112,7 +112,7 @@ final class CodexUsageMapperTests: XCTestCase {
         XCTAssertEqual(progress(mapped.lines, "Session")?.used, 1)
     }
 
-    func testFreshSessionWindowUsesDefaultPeriodWhenLimitWindowIsMissing() throws {
+    func testFreshSessionWindowUsesDefaultPeriodWhenLimitWindowIsMissing() async throws {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let resetAfterSeconds = CodexUsageMapper.sessionPeriodMs / 1000
         let body = Data("""
@@ -134,7 +134,7 @@ final class CodexUsageMapperTests: XCTestCase {
         XCTAssertEqual(progress(mapped.lines, "Session")?.periodDurationMs, CodexUsageMapper.sessionPeriodMs)
     }
 
-    func testMapsLimitWindowSecondsFromAPI() throws {
+    func testMapsLimitWindowSecondsFromAPI() async throws {
         let body = Data("""
         {
           "rate_limit": {
@@ -154,7 +154,7 @@ final class CodexUsageMapperTests: XCTestCase {
         XCTAssertEqual(progress(mapped.lines, "Session")?.periodDurationMs, 18_000_000)
     }
 
-    func testMapsWeeklyOnlyPrimaryWindowByDuration() throws {
+    func testMapsWeeklyOnlyPrimaryWindowByDuration() async throws {
         let body = Data("""
         {
           "rate_limit": {
@@ -177,7 +177,7 @@ final class CodexUsageMapperTests: XCTestCase {
         XCTAssertEqual(progress(mapped.lines, "Weekly")?.periodDurationMs, CodexUsageMapper.weeklyPeriodMs)
     }
 
-    func testUnknownWindowDurationKeepsPositionalFallback() throws {
+    func testUnknownWindowDurationKeepsPositionalFallback() async throws {
         let body = Data("""
         {
           "rate_limit": {
@@ -194,7 +194,7 @@ final class CodexUsageMapperTests: XCTestCase {
         XCTAssertEqual(progress(mapped.lines, "Weekly")?.used, 22)
     }
 
-    func testMapsWindowsCreditsAndPlan() throws {
+    func testMapsWindowsCreditsAndPlan() async throws {
         let body = Data("""
         {
           "plan_type": "prolite",
@@ -230,7 +230,7 @@ final class CodexUsageMapperTests: XCTestCase {
         XCTAssertEqual(progress(mapped.lines, "Session")?.periodDurationMs, CodexUsageMapper.sessionPeriodMs)
     }
 
-    func testHeadersFillMissingWindows() throws {
+    func testHeadersFillMissingWindows() async throws {
         let body = Data("""
         {
           "rate_limit": {}
@@ -254,7 +254,7 @@ final class CodexUsageMapperTests: XCTestCase {
         XCTAssertEqual(progress(mapped.lines, "Weekly")?.used, 50)
     }
 
-    func testSessionWindowBeatsStaleHeader() throws {
+    func testSessionWindowBeatsStaleHeader() async throws {
         let body = Data("""
         {
           "rate_limit": {
@@ -281,7 +281,7 @@ final class CodexUsageMapperTests: XCTestCase {
         XCTAssertEqual(progress(mapped.lines, "Weekly")?.used, 7)
     }
 
-    func testSurfacesSparkLinesFromAdditionalRateLimits() throws {
+    func testSurfacesSparkLinesFromAdditionalRateLimits() async throws {
         // The usage body carries model-specific limits in `additional_rate_limits`; the Spark entry's
         // primary/secondary windows become the Spark (5-hour) and Spark Weekly meters. Regression for
         // issue #796 — the Swift edition dropped these when it didn't port the JS plugin's parsing.
@@ -330,7 +330,7 @@ final class CodexUsageMapperTests: XCTestCase {
         XCTAssertEqual(progress(mapped.lines, "Weekly")?.used, 10)
     }
 
-    func testMapsWeeklyOnlySparkPrimaryWindowByDuration() throws {
+    func testMapsWeeklyOnlySparkPrimaryWindowByDuration() async throws {
         let body = Data("""
         {
           "additional_rate_limits": [{
@@ -356,7 +356,7 @@ final class CodexUsageMapperTests: XCTestCase {
         XCTAssertEqual(progress(mapped.lines, "Spark Weekly")?.periodDurationMs, CodexUsageMapper.weeklyPeriodMs)
     }
 
-    func testMatchesSparkByMeteredFeatureWhenLimitNameLacksSpark() throws {
+    func testMatchesSparkByMeteredFeatureWhenLimitNameLacksSpark() async throws {
         // `limit_name` wording can shift; matching `metered_feature` too keeps the row resolving.
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let body = Data("""
@@ -377,7 +377,7 @@ final class CodexUsageMapperTests: XCTestCase {
         XCTAssertEqual(progress(mapped.lines, "Spark")?.used, 12)
     }
 
-    func testIgnoresNonSparkAndMalformedAdditionalRateLimits() throws {
+    func testIgnoresNonSparkAndMalformedAdditionalRateLimits() async throws {
         // Non-Spark model limits have no descriptors, so they aren't surfaced; a null/non-dictionary
         // element is skipped without discarding its siblings; a Spark entry missing `rate_limit` yields
         // no lines. None of this should ever throw.
@@ -400,7 +400,7 @@ final class CodexUsageMapperTests: XCTestCase {
         XCTAssertNil(progress(mapped.lines, "Some Other Model"))
     }
 
-    func testAppendsTokenUsageLines() {
+    func testAppendsTokenUsageLines() async {
         var lines: [MetricLine] = []
         let usage = DailyUsageSeries(daily: [
             DailyUsageEntry(date: "2026-02-20", totalTokens: 150, costUSD: 0.75),
@@ -423,7 +423,7 @@ final class CodexUsageMapperTests: XCTestCase {
                         MetricValue(number: 450, kind: .count, label: "tokens")])
     }
 
-    func testZeroUsageLeavesTilesUnbacked() {
+    func testZeroUsageLeavesTilesUnbacked() async {
         // A period with no usage is "No data" — no tile is appended, never a fabricated "$0.00 · 0 tokens".
         // Fixed once in SpendTileMapper, so it holds for every provider that funnels through it. Here the
         // only reported day is a zero-token Yesterday; Today is absent, Yesterday is idle, and the 30-day
@@ -438,7 +438,7 @@ final class CodexUsageMapperTests: XCTestCase {
         XCTAssertTrue(lines.isEmpty, "an all-zero window appends no spend tiles")
     }
 
-    func testUnpricedTokensShowTokensWithoutAFabricatedZeroDollar() {
+    func testUnpricedTokensShowTokensWithoutAFabricatedZeroDollar() async {
         // A day with real tokens the runner couldn't price omits the dollar — its cost is unknown, not
         // zero — so the row shows just the labeled token count rather than a misleading "$0.00 ·".
         var lines: [MetricLine] = []
@@ -454,7 +454,7 @@ final class CodexUsageMapperTests: XCTestCase {
     // Regression: dollar amounts must group thousands (e.g. "$1,200.00") consistently with the
     // headline, which formats through `Formatters.currency`. Credit lines previously used a bare
     // `$%.2f` that dropped the separator.
-    func testCreditValuesRenderGroupedThousands() {
+    func testCreditValuesRenderGroupedThousands() async {
         var data = WidgetData(title: "Extra Usage", icon: .providerMark("codex"), kind: .dollars, used: 0, limit: nil)
         data.values = CodexUsageMapper.creditValues(remaining: 30000)
         // The row abbreviates ("$1.2K · 30K credits"); the hover tooltip keeps every digit.
@@ -462,7 +462,7 @@ final class CodexUsageMapperTests: XCTestCase {
         XCTAssertEqual(data.unboundedTooltip, "$1,200.00 · 30,000 credits")
     }
 
-    func testShowsRateLimitResetsBeforeCredits() throws {
+    func testShowsRateLimitResetsBeforeCredits() async throws {
         let body = Data("""
         {
           "rate_limit_reset_credits": { "available_count": 1 },
@@ -488,7 +488,7 @@ final class CodexUsageMapperTests: XCTestCase {
         }
     }
 
-    func testShowsZeroRateLimitResets() throws {
+    func testShowsZeroRateLimitResets() async throws {
         let body = Data(#"{ "rate_limit_reset_credits": { "available_count": 0 } }"#.utf8)
         let response = HTTPResponse(statusCode: 200, headers: [:], body: body)
 
@@ -501,7 +501,7 @@ final class CodexUsageMapperTests: XCTestCase {
                        [MetricValue(number: 0, kind: .count, label: "available")])
     }
 
-    func testDedicatedEndpointSuppliesCountAndSortedExpiries() throws {
+    func testDedicatedEndpointSuppliesCountAndSortedExpiries() async throws {
         // The dedicated endpoint carries the per-credit expiry list the usage body lacks, so the count
         // comes from it and `expiriesAt` holds every still-available credit's expiry, sorted soonest
         // first. A non-"available" credit (the "consumed" one here) is excluded entirely.
@@ -533,7 +533,7 @@ final class CodexUsageMapperTests: XCTestCase {
         ])
     }
 
-    func testExpiriesPreservedWhenStatusOmitted() throws {
+    func testExpiriesPreservedWhenStatusOmitted() async throws {
         // `status` is optional upstream — a credit with `expires_at` but no `status` must still count
         // toward the expiry list (otherwise the tooltip and the 24h warning vanish for that response
         // shape). An explicitly non-available credit is still dropped. (Regression for the Codex-flagged
@@ -566,7 +566,7 @@ final class CodexUsageMapperTests: XCTestCase {
         ])
     }
 
-    func testFallsBackToUsageBodyCountWhenDedicatedFetchUnavailable() throws {
+    func testFallsBackToUsageBodyCountWhenDedicatedFetchUnavailable() async throws {
         // No dedicated response (the fetch failed): the count falls back to the usage body's embedded
         // object, and with no expiry list `expiriesAt` is empty.
         let usage = HTTPResponse(statusCode: 200, headers: [:],
@@ -585,7 +585,7 @@ final class CodexUsageMapperTests: XCTestCase {
         XCTAssertTrue(expiriesAt.isEmpty)
     }
 
-    func testDedicatedNullCountFallsBackToUsageBodyCount() throws {
+    func testDedicatedNullCountFallsBackToUsageBodyCount() async throws {
         // A 2xx dedicated payload whose `available_count` is JSON null (NSNull, which is non-nil) must NOT
         // be selected as the source — doing so would drop the whole row. It falls back to the usage body's
         // valid embedded count instead. (Regression for the bot-flagged NSNull nil-check.)
@@ -604,7 +604,7 @@ final class CodexUsageMapperTests: XCTestCase {
                        [MetricValue(number: 2, kind: .count, label: "available")])
     }
 
-    func testDedicatedNon2xxFallsBackToUsageBodyCount() throws {
+    func testDedicatedNon2xxFallsBackToUsageBodyCount() async throws {
         // A non-2xx dedicated response is ignored (treated as unavailable), so the count falls back to
         // the usage body — never a dropped row just because the extra endpoint erred.
         let usage = HTTPResponse(statusCode: 200, headers: [:],
@@ -621,7 +621,7 @@ final class CodexUsageMapperTests: XCTestCase {
                        [MetricValue(number: 1, kind: .count, label: "available")])
     }
 
-    func testOmitsRateLimitResetsWhenCountMalformed() throws {
+    func testOmitsRateLimitResetsWhenCountMalformed() async throws {
         let body = Data(#"{ "rate_limit_reset_credits": { "available_count": null } }"#.utf8)
         let response = HTTPResponse(statusCode: 200, headers: [:], body: body)
 

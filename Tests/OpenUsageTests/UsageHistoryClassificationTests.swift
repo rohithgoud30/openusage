@@ -3,11 +3,10 @@ import XCTest
 
 @MainActor
 final class UsageHistoryClassificationTests: XCTestCase {
-    func testEverySpendProviderHasOneExplicitHistoryClassification() {
+    func testEverySpendProviderHasOneExplicitHistoryClassification() async {
         let descriptorSets = [
             ClaudeProvider().widgetDescriptors,
             CodexProvider().widgetDescriptors,
-            CursorProvider().widgetDescriptors,
             GrokProvider().widgetDescriptors,
             OpenCodeProvider().widgetDescriptors
         ]
@@ -23,7 +22,6 @@ final class UsageHistoryClassificationTests: XCTestCase {
         XCTAssertEqual(classifications, [
             "claude": .machineLocal,
             "codex": .machineLocal,
-            "cursor": .accountWide,
             "grok": .machineLocal,
             "opencode": .machineLocal
         ])

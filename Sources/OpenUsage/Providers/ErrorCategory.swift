@@ -55,9 +55,8 @@ extension ClaudeAuthError: CategorizedError {
     var errorCategory: ErrorCategory {
         switch self {
         case .notLoggedIn: .notLoggedIn
-        case .sessionExpired, .tokenExpired, .desktopTokenExpired: .authExpired
-        case .invalidOAuthURL, .desktopCredentialsUnavailable: .authInvalid
-        case .desktopPermissionRequired: .credentialAccess
+        case .sessionExpired, .tokenExpired: .authExpired
+        case .invalidOAuthURL: .authInvalid
         case .credentialsChanged: .other
         }
     }
@@ -94,27 +93,6 @@ extension CodexUsageError: CategorizedError {
     }
 }
 
-extension CursorAuthError: CategorizedError {
-    var errorCategory: ErrorCategory {
-        switch self {
-        case .notLoggedIn: .notLoggedIn
-        case .sessionExpired, .tokenExpired: .authExpired
-        }
-    }
-}
-
-extension CursorUsageError: CategorizedError {
-    var errorCategory: ErrorCategory {
-        switch self {
-        case .connectionFailed: .network
-        case .invalidResponse, .totalUsageLimitMissing: .decoding
-        case .requestFailed(let status): ErrorCategory.http(status)
-        case .requestBasedUnavailable, .noActiveSubscription: .notAvailable
-        case .usageAfterRefreshFailed: .other
-        }
-    }
-}
-
 extension GrokAuthError: CategorizedError {
     var errorCategory: ErrorCategory {
         switch self {
@@ -135,89 +113,11 @@ extension GrokUsageError: CategorizedError {
     }
 }
 
-extension DevinAuthError: CategorizedError {
-    var errorCategory: ErrorCategory {
-        switch self {
-        case .notLoggedIn: .notLoggedIn
-        }
-    }
-}
-
-extension DevinUsageError: CategorizedError {
-    var errorCategory: ErrorCategory {
-        switch self {
-        case .invalidResponse: .decoding
-        case .quotaUnavailable: .notAvailable
-        }
-    }
-}
-
-extension CopilotAuthError: CategorizedError {
-    var errorCategory: ErrorCategory {
-        switch self {
-        case .notLoggedIn: .notLoggedIn
-        case .tokenInvalid: .authExpired
-        }
-    }
-}
-
-extension CopilotUsageError: CategorizedError {
-    var errorCategory: ErrorCategory {
-        switch self {
-        case .connectionFailed: .network
-        case .invalidResponse: .decoding
-        case .requestFailed(let status): ErrorCategory.http(status)
-        case .quotaUnavailable: .notAvailable
-        }
-    }
-}
-
 extension OpenCodeUsageError: CategorizedError {
     var errorCategory: ErrorCategory {
         switch self {
         case .notLoggedIn: .notLoggedIn
         case .credentialsUnreadable, .databaseUnreadable: .credentialAccess
-        }
-    }
-}
-
-extension OpenRouterAuthError: CategorizedError {
-    var errorCategory: ErrorCategory {
-        switch self {
-        case .missingKey: .notLoggedIn
-        case .invalidKey: .authInvalid
-        case .saveFailed, .deleteFailed: .other
-        }
-    }
-}
-
-extension OpenRouterUsageError: CategorizedError {
-    var errorCategory: ErrorCategory {
-        switch self {
-        case .connectionFailed: .network
-        case .invalidResponse: .decoding
-        case .requestFailed(let status): ErrorCategory.http(status)
-        }
-    }
-}
-
-extension ZAIAuthError: CategorizedError {
-    var errorCategory: ErrorCategory {
-        switch self {
-        case .missingKey: .notLoggedIn
-        case .invalidKey: .authInvalid
-        case .saveFailed, .deleteFailed: .other
-        }
-    }
-}
-
-extension ZAIUsageError: CategorizedError {
-    var errorCategory: ErrorCategory {
-        switch self {
-        case .connectionFailed: .network
-        case .invalidResponse: .decoding
-        case .requestFailed(let status): ErrorCategory.http(status)
-        case .noCodingPlan: .notAvailable
         }
     }
 }
@@ -230,14 +130,8 @@ extension HTTPClientError: CategorizedError {
     }
 }
 
-extension AntigravityError: CategorizedError {
+extension UnsupportedProviderError: CategorizedError {
     var errorCategory: ErrorCategory {
-        switch self {
-        case .notSignedIn: .notLoggedIn
-        case .credentialStoreUnreadable: .credentialAccess
-        case .invalidCredentialData: .authInvalid
-        case .authExpired: .authExpired
-        case .unavailable: .network
-        }
+        .notAvailable
     }
 }

@@ -28,7 +28,7 @@ final class TelemetryRecorderTests: XCTestCase {
         menuBarStyle: "text"
     )
 
-    func testOnlyRefreshedAndFailedCount_andRollOverEmitsCompleteDailyCounts() {
+    func testOnlyRefreshedAndFailedCount_andRollOverEmitsCompleteDailyCounts() async {
         let sink = FakeSink()
         let store = makeStore("rollover")
         var clock = day(25)
@@ -70,7 +70,7 @@ final class TelemetryRecorderTests: XCTestCase {
         XCTAssertEqual(props["unexpected_failure_count"] as? Int, 1)
     }
 
-    func testTickEmitsDailyActiveOncePerDayWithConfigSnapshot() {
+    func testTickEmitsDailyActiveOncePerDayWithConfigSnapshot() async {
         let sink = FakeSink()
         let store = makeStore("daily-active")
         var clock = day(25)
@@ -92,7 +92,7 @@ final class TelemetryRecorderTests: XCTestCase {
         XCTAssertEqual(sink.events(named: "app_daily_active").count, 2)
     }
 
-    func testTickFlushesStalePriorDayCounterEvenWithoutNewOutcomes() {
+    func testTickFlushesStalePriorDayCounterEvenWithoutNewOutcomes() async {
         let sink = FakeSink()
         let store = makeStore("sweep")
         var clock = day(25)
@@ -110,7 +110,7 @@ final class TelemetryRecorderTests: XCTestCase {
         XCTAssertEqual(rollups[0]["success_count"] as? Int, 1)
     }
 
-    func testOptingOutStopsAllEmissionAndPersists() {
+    func testOptingOutStopsAllEmissionAndPersists() async {
         let sink = FakeSink()
         let store = makeStore("opt-out")
         var clock = day(25)
@@ -129,7 +129,7 @@ final class TelemetryRecorderTests: XCTestCase {
         XCTAssertFalse(store.enabled, "opt-out must persist")
     }
 
-    func testInstallIDIsStableAcrossStoreInstances() {
+    func testInstallIDIsStableAcrossStoreInstances() async {
         let defaults = makeDefaults("install-id")
         let first = TelemetryStore(defaults: defaults).installID
         let second = TelemetryStore(defaults: defaults).installID

@@ -5,7 +5,7 @@ import XCTest
 /// chart `MetricLine`, and how it flows through the descriptor / data store (non-pinnable, no-data safe).
 @MainActor
 final class UsageTrendTests: XCTestCase {
-    func testAppendUsageTrendZeroFillsTheCalendarWindow() throws {
+    func testAppendUsageTrendZeroFillsTheCalendarWindow() async throws {
         var lines: [MetricLine] = []
         SpendTileMapper.appendUsageTrend(
             DailyUsageSeries(daily: [
@@ -43,7 +43,7 @@ final class UsageTrendTests: XCTestCase {
         XCTAssertEqual(points[0].valueLabel, "0 tokens")
     }
 
-    func testTrendZeroFillsGapsBetweenActiveDays() {
+    func testTrendZeroFillsGapsBetweenActiveDays() async {
         // Usage on 6/19 and 6/21 but none on 6/20: the gap stays in place as a zero bar rather than
         // collapsing the two active days into neighbors.
         var lines: [MetricLine] = []
@@ -62,7 +62,7 @@ final class UsageTrendTests: XCTestCase {
         XCTAssertEqual(points[30].label, dayLabel(2026, 6, 21))
     }
 
-    func testTrendWindowEndsAtTodayEvenWhenUsageIsOlder() {
+    func testTrendWindowEndsAtTodayEvenWhenUsageIsOlder() async {
         // Last activity was 6/19 but today is 6/21: the window still ends today, so the two trailing
         // idle days are zero bars rather than the chart stopping at the last active day.
         var lines: [MetricLine] = []
@@ -78,7 +78,7 @@ final class UsageTrendTests: XCTestCase {
         XCTAssertEqual(points[30].value, 0)
     }
 
-    func testTrendDropsDaysOlderThanTheWindow() {
+    func testTrendDropsDaysOlderThanTheWindow() async {
         // 40 distinct days (May 1–31, then June 1–9) with today = 6/9. The window is the 31 days ending
         // today (5/10 … 6/9), so May 1–9 fall outside it and are dropped.
         var daily = (1...31).map { DailyUsageEntry(date: String(format: "2026-05-%02d", $0), totalTokens: $0 * 1000, costUSD: nil) }
@@ -93,7 +93,7 @@ final class UsageTrendTests: XCTestCase {
         XCTAssertEqual(points.last?.label, dayLabel(2026, 6, 9), "window ends today")
     }
 
-    func testTrendAggregatesDuplicateDaysAndParsesCompactDates() {
+    func testTrendAggregatesDuplicateDaysAndParsesCompactDates() async {
         // Two source rows that normalize to the same calendar day (8-digit + hyphenated) collapse into
         // one bar carrying their summed tokens, not two bars splitting it.
         var lines: [MetricLine] = []
@@ -110,7 +110,7 @@ final class UsageTrendTests: XCTestCase {
         XCTAssertEqual(points.last?.value, 1500, "the day's tokens are summed, not split across bars")
     }
 
-    func testAppendUsageTrendSkippedWhenWindowHasNoUsage() {
+    func testAppendUsageTrendSkippedWhenWindowHasNoUsage() async {
         // No rows at all, and rows that are all zero, both leave "No data" rather than a flat zero chart.
         var empty: [MetricLine] = []
         SpendTileMapper.appendUsageTrend(DailyUsageSeries(daily: []), to: &empty, now: date(2026, 6, 21), note: "n")
@@ -124,7 +124,7 @@ final class UsageTrendTests: XCTestCase {
         XCTAssertTrue(allZero.isEmpty, "a fully idle window has no trend to draw")
     }
 
-    func testChartLineCodableRoundTrips() throws {
+    func testChartLineCodableRoundTrips() async throws {
         let line = MetricLine.chart(
             label: "Usage Trend",
             points: [MetricChartPoint(value: 1_500_000, label: "6/20", valueLabel: "1.5M tokens")],
@@ -135,7 +135,7 @@ final class UsageTrendTests: XCTestCase {
         XCTAssertEqual(decoded, line)
     }
 
-    func testUsageTrendDescriptorIsNotPinnable() {
+    func testUsageTrendDescriptorIsNotPinnable() async {
         let provider = Provider(id: "claude", displayName: "Claude", icon: .providerMark("claude"))
         let descriptor = WidgetDescriptor.usageTrend(provider: provider)
         XCTAssertEqual(descriptor.id, "claude.trend")
@@ -151,7 +151,7 @@ final class UsageTrendTests: XCTestCase {
         XCTAssertFalse(store.canPin("claude.trend"), "a chart can't be drawn in the tray, so it can't be pinned")
     }
 
-    func testDataStoreResolvesChartLineToAChartTile() {
+    func testDataStoreResolvesChartLineToAChartTile() async {
         let provider = Provider(id: "claude", displayName: "Claude", icon: .providerMark("claude"))
         let descriptor = WidgetDescriptor.usageTrend(provider: provider)
         let store = makeDataStore(provider: provider, descriptor: descriptor)
@@ -169,7 +169,7 @@ final class UsageTrendTests: XCTestCase {
         XCTAssertEqual(data.chartNote, "src")
     }
 
-    func testChartTileWithoutABackingLineRendersNoData() {
+    func testChartTileWithoutABackingLineRendersNoData() async {
         // A placed row with no `.chart` line must not treat descriptor template data as live usage — it
         // falls back to the no-data state.
         let provider = Provider(id: "claude", displayName: "Claude", icon: .providerMark("claude"))

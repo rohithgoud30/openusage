@@ -1,4 +1,4 @@
-import CryptoKit
+import Crypto
 import Foundation
 
 struct ClaudeOAuth: Codable, Hashable, Sendable {
@@ -19,7 +19,6 @@ struct ClaudeCredentialState: Hashable, Sendable {
         case file
         case keychainCurrentUser(service: String)
         case keychainLegacy(service: String)
-        case desktop
         case environment
 
         /// Log-safe source kind — NEVER the keychain service name or any token.
@@ -28,7 +27,6 @@ struct ClaudeCredentialState: Hashable, Sendable {
             case .file: "file"
             case .keychainCurrentUser: "keychainCurrentUser"
             case .keychainLegacy: "keychainLegacy"
-            case .desktop: "desktop"
             case .environment: "environment"
             }
         }
@@ -98,14 +96,10 @@ struct ClaudeCredentialGeneration: Equatable, Sendable {
 
 struct ClaudeCredentialLoad: Sendable {
     var candidates: [ClaudeCredentialState]
-    var desktopStatus: ClaudeDesktopCredentialStatus
 }
 
 enum ClaudeAuthError: Error, LocalizedError, Equatable {
     case notLoggedIn
-    case desktopPermissionRequired
-    case desktopTokenExpired
-    case desktopCredentialsUnavailable
     case sessionExpired
     case tokenExpired
     case credentialsChanged
@@ -115,12 +109,6 @@ enum ClaudeAuthError: Error, LocalizedError, Equatable {
         switch self {
         case .notLoggedIn:
             return "Not logged in. Run `claude` to authenticate."
-        case .desktopPermissionRequired:
-            return "Claude Desktop login found. Refresh once and choose Always Allow to connect it."
-        case .desktopTokenExpired:
-            return "Claude Desktop login is stale. Open Claude Desktop, then refresh OpenUsage."
-        case .desktopCredentialsUnavailable:
-            return "Claude Desktop login couldn't be read. Open Claude Desktop, then try again."
         case .sessionExpired:
             return "Session expired. Run `claude` to log in again."
         case .tokenExpired:
@@ -140,10 +128,9 @@ enum ClaudeAuthError: Error, LocalizedError, Equatable {
     /// `CodexAuthError.allowsAuthFallback`.
     var allowsAuthFallback: Bool {
         switch self {
-        case .sessionExpired, .tokenExpired, .desktopTokenExpired:
+        case .sessionExpired, .tokenExpired:
             return true
-        case .notLoggedIn, .desktopPermissionRequired, .desktopCredentialsUnavailable,
-             .credentialsChanged, .invalidOAuthURL:
+        case .notLoggedIn, .credentialsChanged, .invalidOAuthURL:
             return false
         }
     }
@@ -157,7 +144,7 @@ struct ClaudeOAuthConfig: Hashable, Sendable {
 
 /// Which login a `ClaudeAuthStore` is allowed to see. `.standard` is the default card —
 /// byte-identical to the store's historical behavior. `.configDir` backs an extra account card and
-/// deliberately has no cross-account, environment-token, or Desktop fallback: the card can only ever
+/// deliberately has no cross-account or environment-token fallback: the card can only ever
 /// read the one login it was created for.
 enum ClaudeCredentialScope: Hashable, Sendable {
     case standard
@@ -178,30 +165,20 @@ struct ClaudeAuthStore: Sendable {
     var environment: EnvironmentReading
     var files: TextFileAccessing
     var keychain: KeychainAccessing
-    var desktop: ClaudeDesktopAuthStore
     var now: @Sendable () -> Date
     let scope: ClaudeCredentialScope
-    /// Whether the `.standard` store may fall back to Claude Desktop's credentials. On by default
-    /// (the historical behavior); the catalog turns it OFF once extra Claude account cards exist,
-    /// because the Desktop login could belong to any of them — borrowing it unpinned could fetch one
-    /// account's usage onto another account's card. Desktop-backed cards return properly in Phase 3.
-    let allowsDesktopFallback: Bool
 
     init(
         environment: EnvironmentReading = ProcessEnvironmentReader(),
         files: TextFileAccessing = LocalTextFileAccessor(),
-        keychain: KeychainAccessing = SecurityKeychainAccessor(),
-        desktop: ClaudeDesktopAuthStore? = nil,
+        keychain: KeychainAccessing = SecretServiceKeychainAccessor(),
         scope: ClaudeCredentialScope = .standard,
-        allowsDesktopFallback: Bool = true,
         now: @escaping @Sendable () -> Date = Date.init
     ) {
         self.environment = environment
         self.files = files
         self.keychain = keychain
-        self.desktop = desktop ?? ClaudeDesktopAuthStore(files: files, now: now)
         self.scope = scope
-        self.allowsDesktopFallback = allowsDesktopFallback
         self.now = now
     }
 
@@ -210,40 +187,8 @@ struct ClaudeAuthStore: Sendable {
     /// (`ClaudeAuthError.allowsAuthFallback`) — falls through to the next, so an external `claude`
     /// re-login is picked up no matter which source it lands in, even when a stale/locked-out token still
     /// sits in another. Re-read on every refresh; nothing is cached in memory.
-    func loadCredentialSet(
-        allowDesktopInteraction: Bool = false,
-        forceDesktopFallback: Bool = false
-    ) -> ClaudeCredentialLoad {
-        var stored = orderedStoredCandidates()
-        var desktopStatus: ClaudeDesktopCredentialStatus = .notChecked
-        // A working CLI login remains the source of truth and avoids a second Keychain prompt. Desktop
-        // is a fallback for people who only use the native app (or whose stored CLI login lacks profile
-        // scope), never a competing account source. A `.configDir` card never consults Desktop at all —
-        // that login belongs to another card.
-        let desktopAllowed = scope == .standard && allowsDesktopFallback
-        if forceDesktopFallback, !desktopAllowed {
-            // Tell the provider there is no safe Desktop candidate so it preserves the original CLI
-            // auth error instead of converting it to a generic "not logged in" result.
-            desktopStatus = .notFound
-        }
-        let hasUsableCLILogin = stored.contains {
-            $0.hasUsableAccessToken && liveUsageAvailability($0) == .available
-        }
-        if desktopAllowed, forceDesktopFallback || !hasUsableCLILogin {
-            let result = desktop.load(allowInteraction: allowDesktopInteraction)
-            desktopStatus = result.status
-            if let oauth = result.oauth {
-                stored.insert(ClaudeCredentialState(
-                    oauth: oauth,
-                    source: .desktop,
-                    fullData: nil,
-                    inferenceOnly: false
-                ), at: 0)
-            }
-        }
-
-        let candidates = applyingEnvironmentToken(to: stored)
-        return ClaudeCredentialLoad(candidates: candidates, desktopStatus: desktopStatus)
+    func loadCredentialSet() -> ClaudeCredentialLoad {
+        ClaudeCredentialLoad(candidates: applyingEnvironmentToken(to: orderedStoredCandidates()))
     }
 
     func loadCredentialCandidates() -> [ClaudeCredentialState] {
@@ -305,8 +250,8 @@ struct ClaudeAuthStore: Sendable {
         return expiresAt - now().timeIntervalSince1970 * 1000 <= 5 * 60 * 1000
     }
 
-    func credentialGeneration(forceDesktopFallback: Bool = false) -> ClaudeCredentialGeneration {
-        ClaudeCredentialGeneration(loadCredentialSet(forceDesktopFallback: forceDesktopFallback).candidates)
+    func credentialGeneration() -> ClaudeCredentialGeneration {
+        ClaudeCredentialGeneration(loadCredentialSet().candidates)
     }
 
     /// Save an OAuth rotation only if the ordered effective candidate set is unchanged. Checking the
@@ -326,8 +271,6 @@ struct ClaudeAuthStore: Sendable {
             try keychain.writeGenericPasswordForCurrentUser(service: service, value: text)
         case .keychainLegacy(let service):
             try keychain.writeGenericPassword(service: service, value: text)
-        case .desktop:
-            return false
         case .environment:
             return false
         }

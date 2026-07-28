@@ -106,7 +106,7 @@ final class ProviderEnablementEnforcementTests: XCTestCase {
 
     // MARK: - Layout
 
-    func testVisiblePlacedAndCustomizeGroupsExcludeDisabledProviderThenRestore() {
+    func testVisiblePlacedAndCustomizeGroupsExcludeDisabledProviderThenRestore() async {
         let enablement = ProviderEnablementStore(defaults: makeDefaults("layout-enablement"))
         let layout = LayoutStore(
             registry: .mock,

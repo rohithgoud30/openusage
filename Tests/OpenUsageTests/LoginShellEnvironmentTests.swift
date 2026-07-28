@@ -35,13 +35,13 @@ final class LoginShellEnvironmentTests: XCTestCase {
         let runner = RecordingRunner(stdout: [begin, "OPENROUTER_API_KEY=sk-or-test", end].joined(separator: "\0"))
         let env = LoginShellEnvironment(runner: runner)
         let captured = expectation(description: "captured off-main")
-        var value: String?
+        let value = LockedValue<String?>(nil)
         DispatchQueue.global().async {
-            value = env.value(for: "OPENROUTER_API_KEY")
+            value.set(env.value(for: "OPENROUTER_API_KEY"))
             captured.fulfill()
         }
         wait(for: [captured], timeout: 5)
-        XCTAssertEqual(value, "sk-or-test")
+        XCTAssertEqual(value.get(), "sk-or-test")
         XCTAssertEqual(runner.callCount, 1)
     }
 
@@ -53,6 +53,15 @@ final class LoginShellEnvironmentTests: XCTestCase {
         XCTAssertNil(env.value(for: "K"))
         XCTAssertEqual(runner.callCount, 0)
     }
+}
+
+private final class LockedValue<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Value
+
+    init(_ value: Value) { self.value = value }
+    func set(_ value: Value) { lock.lock(); self.value = value; lock.unlock() }
+    func get() -> Value { lock.lock(); defer { lock.unlock() }; return value }
 }
 
 /// Returns a fixed stdout and counts how many times it was invoked, so tests can assert the capture

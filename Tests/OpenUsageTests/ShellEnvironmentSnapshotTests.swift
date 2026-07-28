@@ -3,7 +3,7 @@ import XCTest
 
 @MainActor
 final class ShellEnvironmentSnapshotTests: XCTestCase {
-    func testStoreRoundtripsSnapshot() {
+    func testStoreRoundtripsSnapshot() async {
         let defaults = makeScratchDefaults()
         let store = ShellEnvironmentSnapshotStore(defaults: defaults)
         let snapshot = ShellEnvironmentSnapshot(
@@ -16,7 +16,7 @@ final class ShellEnvironmentSnapshotTests: XCTestCase {
         XCTAssertEqual(store.load(), snapshot)
     }
 
-    func testUndecodableSnapshotIsDiscarded() {
+    func testUndecodableSnapshotIsDiscarded() async {
         let defaults = makeScratchDefaults()
         defaults.set(Data("not json".utf8), forKey: ShellEnvironmentSnapshotStore.storageKey)
         let store = ShellEnvironmentSnapshotStore(defaults: defaults)
@@ -25,7 +25,7 @@ final class ShellEnvironmentSnapshotTests: XCTestCase {
         XCTAssertNil(defaults.data(forKey: ShellEnvironmentSnapshotStore.storageKey))
     }
 
-    func testCurrentIsNilWhenCaptureFailed() {
+    func testCurrentIsNilWhenCaptureFailed() async {
         // An empty capture means the spawn or parse failed (a real login shell always exports
         // PATH/HOME) — its "facts" must not be persisted as a snapshot.
         let shellEnvironment = LoginShellEnvironment(runner: FixedRunner(stdout: "no markers"))
@@ -33,7 +33,7 @@ final class ShellEnvironmentSnapshotTests: XCTestCase {
         XCTAssertNil(ShellEnvironmentSnapshot.current(shellEnvironment: shellEnvironment))
     }
 
-    func testCurrentCapturesOnlyDeclaredKeys() {
+    func testCurrentCapturesOnlyDeclaredKeys() async {
         let stdout = [
             "__OPENUSAGE_ENV_BEGIN__",
             "CLAUDE_CONFIG_DIR=~/.claude-work",
@@ -77,7 +77,7 @@ final class ShellEnvironmentSnapshotTests: XCTestCase {
 
     // MARK: - ProcessEnvironmentReader layering (process env → snapshot pin for identity keys → live capture)
 
-    func testReaderPrefersTheProcessEnvironment() {
+    func testReaderPrefersTheProcessEnvironment() async {
         let reader = ProcessEnvironmentReader(
             processEnvironment: ["CODEX_HOME": "/tmp/exported"],
             shellEnvironment: LoginShellEnvironment(runner: FixedRunner(stdout: "unused")),
@@ -87,7 +87,7 @@ final class ShellEnvironmentSnapshotTests: XCTestCase {
         XCTAssertEqual(reader.value(for: "CODEX_HOME"), "/tmp/exported")
     }
 
-    func testReaderServesSnapshotFactsWhileTheCaptureIsCold() {
+    func testReaderServesSnapshotFactsWhileTheCaptureIsCold() async {
         // A main-thread read never triggers the capture, so this cold shell layer answers "unknown".
         let cold = LoginShellEnvironment(runner: FixedRunner(stdout: "unused"))
         let snapshot = ShellEnvironmentSnapshot(values: ["CODEX_HOME": "/tmp/persisted"], capturedAt: Date())
@@ -102,7 +102,7 @@ final class ShellEnvironmentSnapshotTests: XCTestCase {
         XCTAssertNil(reader.value(for: "CLAUDE_CONFIG_DIR"))
     }
 
-    func testReaderPinsIdentityKeysToTheSnapshotEvenAfterTheCaptureLands() {
+    func testReaderPinsIdentityKeysToTheSnapshotEvenAfterTheCaptureLands() async {
         // The capture lands with a CHANGED export. Identity-relevant keys must keep reading the
         // launch snapshot for the whole session — otherwise the account identity (read at init from
         // the snapshot) and later provider refreshes (reading the fresh capture) would resolve
@@ -123,7 +123,7 @@ final class ShellEnvironmentSnapshotTests: XCTestCase {
         XCTAssertEqual(reader.value(for: "MY_API_KEY"), "sk-live")
     }
 
-    func testReaderFallsToTheLiveCaptureWhenNoSnapshotExists() {
+    func testReaderFallsToTheLiveCaptureWhenNoSnapshotExists() async {
         // A genuinely first launch: no snapshot yet, so identity keys read the live capture directly
         // (consistent for the session — the capture is one-time per process).
         let stdout = ["__OPENUSAGE_ENV_BEGIN__", "CODEX_HOME=/tmp/live", "__OPENUSAGE_ENV_END__"].joined(separator: "\0")
@@ -162,12 +162,20 @@ private extension LoginShellEnvironment {
     /// refuses to spawn on the main thread.
     func ensureCapturedForTesting() -> Bool {
         let done = DispatchSemaphore(value: 0)
-        var result = false
+        let result = LockedSnapshotResult()
         DispatchQueue.global().async {
-            result = self.ensureCaptured()
+            result.set(self.ensureCaptured())
             done.signal()
         }
         done.wait()
-        return result
+        return result.get()
     }
+}
+
+private final class LockedSnapshotResult: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+
+    func set(_ value: Bool) { lock.lock(); self.value = value; lock.unlock() }
+    func get() -> Bool { lock.lock(); defer { lock.unlock() }; return value }
 }

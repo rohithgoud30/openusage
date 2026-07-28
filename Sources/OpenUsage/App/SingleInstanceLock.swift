@@ -1,5 +1,5 @@
-import Darwin
 import Foundation
+import Glibc
 
 /// Kernel-backed single-instance lock, closing the startup race `SingleInstanceGuard` (#635/#637)
 /// can't: the guard decides from an `NSRunningApplication` snapshot, and when two copies launch
@@ -25,21 +25,14 @@ enum SingleInstanceLock {
 
         deinit {
             flock(fd, LOCK_UN)
-            Darwin.close(fd)
+            Glibc.close(fd)
         }
     }
 
-    /// Locks `Application Support/OpenUsage/<bundle id>.lock` — a directory the app already uses
-    /// for its own state, and stable no matter where the app bundle itself lives.
-    static func acquire(bundleIdentifier: String) -> Acquisition {
-        guard let appSupport = FileManager.default.urls(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask
-        ).first else {
-            return .failed("Application Support directory unavailable")
-        }
-        let lockURL = appSupport
-            .appendingPathComponent("OpenUsage", isDirectory: true)
+    /// Locks `$XDG_DATA_HOME/openusage/<suite>.lock` — a directory the app already uses for
+    /// machine-local state, and stable no matter where the executable itself lives.
+    static func acquire(bundleIdentifier: String = AppInfo.defaultsSuiteName) -> Acquisition {
+        let lockURL = XDGPaths.dataHome
             .appendingPathComponent("\(bundleIdentifier).lock")
         return acquire(at: lockURL)
     }
@@ -55,14 +48,14 @@ enum SingleInstanceLock {
             return .failed(error.localizedDescription)
         }
 
-        let fd = Darwin.open(lockURL.path, O_CREAT | O_RDWR | O_CLOEXEC, mode_t(S_IRUSR | S_IWUSR))
+        let fd = Glibc.open(lockURL.path, O_CREAT | O_RDWR | O_CLOEXEC, mode_t(S_IRUSR | S_IWUSR))
         guard fd >= 0 else {
             return .failed(String(cString: strerror(errno)))
         }
 
         guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
             let lockError = errno
-            Darwin.close(fd)
+            Glibc.close(fd)
             return lockError == EWOULDBLOCK ? .alreadyRunning : .failed(String(cString: strerror(lockError)))
         }
 

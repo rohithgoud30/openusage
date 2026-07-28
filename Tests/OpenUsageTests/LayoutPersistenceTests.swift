@@ -3,7 +3,7 @@ import XCTest
 
 @MainActor
 final class LayoutPersistenceTests: XCTestCase {
-    func testLoadsEveryExistingKeyAndFormat() throws {
+    func testLoadsEveryExistingKeyAndFormat() async throws {
         let defaults = makeDefaults("LoadsExistingKeys")
         defaults.set(try JSONEncoder().encode([PlacedWidget(descriptorID: "claude.session")]), forKey: "layout")
         defaults.set(try JSONEncoder().encode(["cursor", "claude"]), forKey: "layout.providerOrder")
@@ -33,7 +33,7 @@ final class LayoutPersistenceTests: XCTestCase {
         XCTAssertEqual(persistence.loadMenuBarStyle(), .bars)
     }
 
-    func testSavesEveryExistingKeyAndFormat() throws {
+    func testSavesEveryExistingKeyAndFormat() async throws {
         let defaults = makeDefaults("SavesExistingKeys")
         let persistence = LayoutPersistence(defaults: defaults, storageKey: "layout")
 

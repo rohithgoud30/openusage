@@ -43,7 +43,7 @@ struct ClaudeConfigDirDiscovery {
     init(
         environment: EnvironmentReading = ProcessEnvironmentReader(),
         files: TextFileAccessing = LocalTextFileAccessor(),
-        keychain: KeychainAccessing = SecurityKeychainAccessor(),
+        keychain: KeychainAccessing = SecretServiceKeychainAccessor(),
         homeDirectory: @escaping @Sendable () -> URL = { FileManager.default.homeDirectoryForCurrentUser },
         listSubdirectories: @escaping @Sendable (URL) -> [URL] = Self.filesystemSubdirectories,
         timeBudget: TimeInterval = 0.4,

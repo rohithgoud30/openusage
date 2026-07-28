@@ -204,7 +204,7 @@ final class LocalLimitsAPITests: XCTestCase {
     }
 
     @MainActor
-    func testEveryProviderDeclaresTheApprovedPublicResourceKeys() {
+    func testEveryProviderDeclaresTheApprovedPublicResourceKeys() async {
         let defaults = UserDefaults(suiteName: "LocalLimitsAPITests.\(UUID().uuidString)")!
         let registry = WidgetRegistry.from(ProviderCatalog.make(defaults: defaults))
         let actual = registry.limitDescriptorsByProvider.mapValues { descriptors in
@@ -213,14 +213,8 @@ final class LocalLimitsAPITests: XCTestCase {
         let expected: [String: Set<String>] = [
             "claude": ["session", "weekly", "sonnet", "fable", "extraUsage"],
             "codex": ["session", "weekly", "spark", "sparkWeekly", "credits", "creditValue", "rateLimitResets"],
-            "cursor": ["totalUsage", "autoUsage", "apiUsage", "onDemand", "requests", "credits"],
-            "antigravity": ["geminiSession", "geminiWeekly", "nonGeminiSession", "nonGeminiWeekly"],
-            "copilot": ["premiumCredits", "extraUsage", "orgCredits", "orgSpend", "chat", "completions"],
-            "devin": ["daily", "weekly", "extraUsageBalance"],
             "grok": ["weekly"],
-            "opencode": ["session", "weekly", "monthly"],
-            "openrouter": ["credits", "balance", "keyLimit"],
-            "zai": ["session", "weekly", "webSearches"]
+            "opencode": ["session", "weekly", "monthly"]
         ]
 
         XCTAssertEqual(actual, expected)

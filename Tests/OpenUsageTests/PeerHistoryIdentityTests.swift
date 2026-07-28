@@ -9,7 +9,7 @@ final class PeerHistoryIdentityTests: XCTestCase {
     private let teamKey = "uuid-me|org-team"
     private let maxKey = "uuid-me|org-max"
 
-    func testDocumentV2AllowsAccountCardsAndV1StaysStrict() throws {
+    func testDocumentV2AllowsAccountCardsAndV1StaysStrict() async throws {
         var v2 = makeDocument(providers: [
             "claude": history(day: "2026-07-16", tokens: 10, cost: 1),
             "claude@ab12cd34": history(day: "2026-07-16", tokens: 20, cost: 2),
@@ -28,7 +28,7 @@ final class PeerHistoryIdentityTests: XCTestCase {
         XCTAssertNoThrow(try v1.validate())
     }
 
-    func testRemapMatchesAccountsAcrossDefaultAndExtraCardRoles() {
+    func testRemapMatchesAccountsAcrossDefaultAndExtraCardRoles() async {
         // The mini↔MacBook case: mini's DEFAULT card is the Team account (claude), its extra card is
         // Max. This Mac is the mirror image (default = Max, extra = Team). Every peer history must
         // land on the LOCAL card with the same account.
@@ -50,7 +50,7 @@ final class PeerHistoryIdentityTests: XCTestCase {
         XCTAssertEqual(byCard["claude@f15456b0"]?.first?.history.series.daily.first?.costUSD, 502.34, "mini's Team spend belongs to this Mac's Team card")
     }
 
-    func testRemapCollectsRemoteOnlyAccounts() {
+    func testRemapCollectsRemoteOnlyAccounts() async {
         let doc = makeDocument(
             deviceName: "Mac mini",
             providers: ["claude@ab12cd34": history(day: "2026-07-16", tokens: 50, cost: 42)],
@@ -70,7 +70,7 @@ final class PeerHistoryIdentityTests: XCTestCase {
         )
     }
 
-    func testUnresolvedLocalIdentityKeepsTheBareCardMergeInsteadOfDoubleCounting() {
+    func testUnresolvedLocalIdentityKeepsTheBareCardMergeInsteadOfDoubleCounting() async {
         // The peer named its bare card's account, but this Mac's own bare-card identity didn't
         // resolve this launch (no local map entry). A mismatch can't be proven, so the history must
         // stay on the same-id card — going remote-only would ADD a Total Spend slice on top of the
@@ -86,7 +86,7 @@ final class PeerHistoryIdentityTests: XCTestCase {
         XCTAssertTrue(remapped.remoteOnly.isEmpty)
     }
 
-    func testRemapLegacyV1DocumentKeepsSameCardMerge() {
+    func testRemapLegacyV1DocumentKeepsSameCardMerge() async {
         let v1 = UsageHistoryDocument(
             schema: UsageHistoryDocument.legacySchemaV1,
             deviceID: "d", deviceName: "old Mac", updatedAt: Date(),
@@ -101,7 +101,7 @@ final class PeerHistoryIdentityTests: XCTestCase {
         XCTAssertTrue(remapped.remoteOnly.isEmpty)
     }
 
-    func testLocalDocumentPublishesAccountCardsWithIdentities() {
+    func testLocalDocumentPublishesAccountCardsWithIdentities() async {
         let registry = makeRegistry()
         // Preload the cache; the store's init adopts cached snapshots as its local set. The entries
         // carry the same account stamp the store is launched with, or the swap guard discards them.
@@ -130,7 +130,7 @@ final class PeerHistoryIdentityTests: XCTestCase {
         XCTAssertNoThrow(try document.validate())
     }
 
-    func testRemoteOnlyAccountFeedsTotalSpend() {
+    func testRemoteOnlyAccountFeedsTotalSpend() async {
         let registry = makeRegistry()
         let dataStore = WidgetDataStore(
             registry: registry,
@@ -161,7 +161,7 @@ final class PeerHistoryIdentityTests: XCTestCase {
         XCTAssertEqual(total.slices[0].amountUSD, 42, accuracy: 0.001)
     }
 
-    func testSeveralRemoteOnlyAccountsFromOneDeviceStayTellableApart() {
+    func testSeveralRemoteOnlyAccountsFromOneDeviceStayTellableApart() async {
         // Many accounts on the mini, none on this Mac: each must keep its own slice with its own
         // identity-derived name — never several identical "Claude · Mac mini" legend rows.
         let dataStore = WidgetDataStore(
@@ -193,7 +193,7 @@ final class PeerHistoryIdentityTests: XCTestCase {
         }
     }
 
-    func testClearingPeersDropsRemoteOnlyEntries() {
+    func testClearingPeersDropsRemoteOnlyEntries() async {
         let dataStore = WidgetDataStore(
             registry: makeRegistry(),
             providers: [],

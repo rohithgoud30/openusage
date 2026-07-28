@@ -3,7 +3,7 @@ import XCTest
 
 @MainActor
 final class LayoutStoreTests: XCTestCase {
-    func testRemoveClearsDragStateAndAllowsRepeatedRemoval() {
+    func testRemoveClearsDragStateAndAllowsRepeatedRemoval() async {
         let store = makeStore("RepeatedRemoval")
         let first = PlacedWidget(id: UUID(), descriptorID: DefaultLayout.metricIDs[0])
         let second = PlacedWidget(id: UUID(), descriptorID: DefaultLayout.metricIDs[1])
@@ -22,7 +22,7 @@ final class LayoutStoreTests: XCTestCase {
 
     // MARK: - Undo (#603)
 
-    func testUndoRestoresRemovedMetricToSamePosition() {
+    func testUndoRestoresRemovedMetricToSamePosition() async {
         let store = makeStore("UndoRestoresPosition")
         // Enable Claude's full set so the order is well-defined and the removed metric has neighbours.
         for id in ["claude.session", "claude.weekly", "claude.extra", "claude.today"] {
@@ -47,7 +47,7 @@ final class LayoutStoreTests: XCTestCase {
         )
     }
 
-    func testUndoReversesEnable() {
+    func testUndoReversesEnable() async {
         let store = makeStore("UndoEnable")
         // cursor.credits is not in DefaultLayout.metricIDs, so it starts disabled in the mock.
         XCTAssertFalse(store.isMetricEnabled("cursor.credits"))
@@ -60,7 +60,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertFalse(store.isMetricEnabled("cursor.credits"), "undo turns an enabled metric back off")
     }
 
-    func testUndoReversesMetricReorder() {
+    func testUndoReversesMetricReorder() async {
         let store = makeStore("UndoReorderMetric")
         for id in ["claude.session", "claude.weekly", "claude.extra", "claude.today"] {
             store.setMetricEnabled(id, true)
@@ -75,7 +75,7 @@ final class LayoutStoreTests: XCTestCase {
                        "undo restores the exact prior metric order")
     }
 
-    func testUndoReversesProviderReorder() {
+    func testUndoReversesProviderReorder() async {
         let store = makeStore("UndoReorderProvider")
         let orderBefore = store.customizeGroups.map(\.provider.id)
 
@@ -87,7 +87,7 @@ final class LayoutStoreTests: XCTestCase {
                        "undo restores the exact prior provider order")
     }
 
-    func testUndoReversesPinAndUnpin() {
+    func testUndoReversesPinAndUnpin() async {
         let store = makeStore("UndoPin")
         // cursor.usage is enabled by default but not pinned (cursor's default pins aren't in the mock).
         XCTAssertTrue(store.isMetricEnabled("cursor.usage"))
@@ -107,7 +107,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertTrue(store.isPinned("claude.session"), "undo reverses an unpin")
     }
 
-    func testUndoReversesExpandedMove() {
+    func testUndoReversesExpandedMove() async {
         let store = makeStore("UndoExpandedMove")
         // claude.session stays above the fold by default (not in DefaultLayout.expandedMetricIDs).
         XCTAssertFalse(store.expandedMetricIDs.contains("claude.session"))
@@ -119,7 +119,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertFalse(store.expandedMetricIDs.contains("claude.session"), "undo moves the metric back above the caret")
     }
 
-    func testUndoDoesNotRestoreProviderCardCaretState() {
+    func testUndoDoesNotRestoreProviderCardCaretState() async {
         // Provider card expand/collapse is transient view state, not a layout edit, so undo must leave
         // the caret where the user last put it — not rewind it to whatever was open when the undone
         // step was recorded. Regression test for the snapshot wrongly capturing expandedProviderIDs.
@@ -142,7 +142,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertFalse(store.isProviderExpanded("codex"), "undo must not restore provider card caret state")
     }
 
-    func testUndoWalksBackMultipleMixedSteps() {
+    func testUndoWalksBackMultipleMixedSteps() async {
         let store = makeStore("UndoMultiStep")
         // Distinct, real changes: enable an off metric, pin an unpinned one, remove an on metric.
         store.setMetricEnabled("cursor.credits", true)  // step 1: enable
@@ -165,7 +165,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertFalse(store.undo())
     }
 
-    func testUndoIsNotItselfRecorded() {
+    func testUndoIsNotItselfRecorded() async {
         // Applying an undo must not push a new step — otherwise ⌘Z would ping-pong forever.
         let store = makeStore("UndoNotRecorded")
         store.setMetricEnabled("cursor.credits", true)
@@ -175,7 +175,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertFalse(store.canUndo, "undo leaves nothing new to undo")
     }
 
-    func testUndoStackIsCappedAtMaxDepth() {
+    func testUndoStackIsCappedAtMaxDepth() async {
         let store = makeStore("UndoMaxDepth")
         // Drive more distinct, recordable changes than the cap by toggling a pin on and off repeatedly.
         store.setMetricEnabled("claude.weekly", true)
@@ -190,7 +190,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertEqual(steps, LayoutUndoHistory.maxDepth)
     }
 
-    func testNoOpActionDoesNotRecordUndoStep() {
+    func testNoOpActionDoesNotRecordUndoStep() async {
         let store = makeStore("UndoNoOp")
         store.setMetricEnabled("cursor.credits", true)  // one real step
         // Re-enabling an already-on metric, or a self-target reorder, changes nothing → no step.
@@ -202,7 +202,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertFalse(store.canUndo)
     }
 
-    func testUndoWithEmptyHistoryIsNoOp() {
+    func testUndoWithEmptyHistoryIsNoOp() async {
         let store = makeStore("UndoEmpty")
         let before = store.placed.map(\.descriptorID)
 
@@ -211,7 +211,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertEqual(store.placed.map(\.descriptorID), before)
     }
 
-    func testResetToDefaultClearsUndoHistory() {
+    func testResetToDefaultClearsUndoHistory() async {
         let store = makeStore("UndoResetAllClears")
         store.setMetricEnabled("claude.weekly", true)
         store.setMetricEnabled("claude.weekly", false)
@@ -223,7 +223,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertFalse(store.undo())
     }
 
-    func testResetProviderClearsUndoHistory() {
+    func testResetProviderClearsUndoHistory() async {
         let store = makeStore("UndoResetProviderClears")
         store.setMetricEnabled("cursor.credits", true)
         store.setMetricEnabled("cursor.requests", true)
@@ -236,7 +236,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertFalse(store.undo())
     }
 
-    func testDirectRemoveDoesNotRecordUndo() {
+    func testDirectRemoveDoesNotRecordUndo() async {
         // The low-level `remove(_:)` (used by drag teardown and tests) is not a user-facing seam, so it
         // doesn't feed the undo stack — only the wrapped mutations (setMetricEnabled, reorder, pin) do.
         let store = makeStore("UndoDirectRemove")
@@ -250,7 +250,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertFalse(store.canUndo)
     }
 
-    func testSavedEmptyLayoutDoesNotRestoreDefaults() {
+    func testSavedEmptyLayoutDoesNotRestoreDefaults() async {
         let defaults = makeDefaults("EmptyLayout")
         let store = LayoutStore(registry: .mock, defaults: defaults, storageKey: "layout")
 
@@ -262,7 +262,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertTrue(reloaded.placed.isEmpty)
     }
 
-    func testUnreadableStoredLayoutIsNotMistakenForFreshInstall() {
+    func testUnreadableStoredLayoutIsNotMistakenForFreshInstall() async {
         let defaults = makeDefaults("UnreadableExistingLayout")
         defaults.set(Data("not valid layout data".utf8), forKey: "layout")
 
@@ -279,7 +279,7 @@ final class LayoutStoreTests: XCTestCase {
         )
     }
 
-    func testUnreadableSeedMarkerKeepsExistingUserBaseline() {
+    func testUnreadableSeedMarkerKeepsExistingUserBaseline() async {
         let defaults = makeDefaults("UnreadableSeedMarker")
         saveStored([PlacedWidget(descriptorID: "claude.session")], forKey: "layout", in: defaults)
         defaults.set(Data("not valid seeded-default data".utf8), forKey: "layout.seededDefaults")
@@ -295,7 +295,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertEqual(store.placed.map(\.descriptorID), ["claude.session"])
     }
 
-    func testExistingLayoutAutoSeedsOnlyDefaultsAddedAfterBaseline() {
+    func testExistingLayoutAutoSeedsOnlyDefaultsAddedAfterBaseline() async {
         let defaults = makeDefaults("SeedNewDefault")
         saveStored([PlacedWidget(descriptorID: "claude.session")], forKey: "layout", in: defaults)
 
@@ -311,7 +311,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertFalse(store.isMetricEnabled("claude.weekly"), "baseline defaults the user already removed stay off")
     }
 
-    func testDisablingAutoSeededDefaultDoesNotReAddOnReload() {
+    func testDisablingAutoSeededDefaultDoesNotReAddOnReload() async {
         let defaults = makeDefaults("SeedOnce")
         saveStored([PlacedWidget(descriptorID: "claude.session")], forKey: "layout", in: defaults)
         let store = LayoutStore(
@@ -337,7 +337,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertEqual(reloaded.placed.map(\.descriptorID), ["claude.session"])
     }
 
-    func testFreshLayoutTreatsCurrentDefaultsAsAlreadySeeded() {
+    func testFreshLayoutTreatsCurrentDefaultsAsAlreadySeeded() async {
         let defaults = makeDefaults("FreshSeeded")
         let store = LayoutStore(
             registry: .mock,
@@ -362,7 +362,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertEqual(reloaded.placed.map(\.descriptorID), ["claude.session"])
     }
 
-    func testAutoSeedingIgnoresUnknownDefaultIDs() {
+    func testAutoSeedingIgnoresUnknownDefaultIDs() async {
         let defaults = makeDefaults("UnknownSeed")
         saveStored([PlacedWidget](), forKey: "layout", in: defaults)
 
@@ -377,7 +377,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertEqual(store.placed.map(\.descriptorID), ["claude.session"])
     }
 
-    func testExistingLayoutEnablesDefaultExpandedOptionalBelowCaret() {
+    func testExistingLayoutEnablesDefaultExpandedOptionalBelowCaret() async {
         let defaults = makeDefaults("LegacyEnableExpanded")
         saveStored([PlacedWidget(descriptorID: "cursor.usage")], forKey: "layout", in: defaults)
         let store = LayoutStore(
@@ -398,7 +398,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertTrue(store.expandedMetricIDs.contains("cursor.requests"))
     }
 
-    func testNewlySeededDefaultExpandedMetricEntersBelowCaretForExistingLayout() {
+    func testNewlySeededDefaultExpandedMetricEntersBelowCaretForExistingLayout() async {
         let defaults = makeDefaults("SeedNewExpanded")
         // An existing layout from before the new metric shipped, with a saved expanded set that can't
         // know about it yet.
@@ -432,7 +432,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertTrue(reloaded.expandedMetricIDs.contains("claude.today"))
     }
 
-    func testMigrationPersistKeepsLegacyOptionalMetricExpandOnEnableAfterReload() {
+    func testMigrationPersistKeepsLegacyOptionalMetricExpandOnEnableAfterReload() async {
         let defaults = makeDefaults("SeedExpandedKeepsFallback")
         // Legacy layout: predates the expanded feature (no saved expanded set).
         saveStored([PlacedWidget(descriptorID: "cursor.usage")], forKey: "layout", in: defaults)
@@ -461,7 +461,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertTrue(reloaded.expandedMetricIDs.contains("cursor.requests"))
     }
 
-    func testConsumedExpandOnEnableStaysConsumedAcrossRelaunch() {
+    func testConsumedExpandOnEnableStaysConsumedAcrossRelaunch() async {
         let defaults = makeDefaults("ExpandOnEnablePersists")
         saveStored([PlacedWidget(descriptorID: "cursor.usage")], forKey: "layout", in: defaults)
 
@@ -490,7 +490,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertFalse(reloaded.expandedMetricIDs.contains("cursor.requests"))
     }
 
-    func testExplicitDividerMoveOverridesDefaultExpandedOnEnable() {
+    func testExplicitDividerMoveOverridesDefaultExpandedOnEnable() async {
         let defaults = makeDefaults("LegacyEnableExpandedOverride")
         saveStored([PlacedWidget(descriptorID: "cursor.usage")], forKey: "layout", in: defaults)
         let store = LayoutStore(
@@ -527,7 +527,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertFalse(reloaded.expandedMetricIDs.contains("cursor.requests"))
     }
 
-    func testPrimaryDividerReorderDoesNotConsumeHiddenDefaultExpandedOnEnable() {
+    func testPrimaryDividerReorderDoesNotConsumeHiddenDefaultExpandedOnEnable() async {
         let defaults = makeDefaults("LegacyPrimaryReorderKeepsFallback")
         saveStored([
             PlacedWidget(descriptorID: "cursor.usage"),
@@ -553,7 +553,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertTrue(store.expandedMetricIDs.contains("cursor.requests"))
     }
 
-    func testCustomizeReorderDoesNotConsumeUnmovedDisabledExpandOnEnable() {
+    func testCustomizeReorderDoesNotConsumeUnmovedDisabledExpandOnEnable() async {
         let defaults = makeDefaults("CustomizePrimaryReorderKeepsUnmovedFallback")
         saveStored([
             PlacedWidget(descriptorID: "cursor.usage"),
@@ -584,7 +584,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertTrue(store.expandedMetricIDs.contains("cursor.requests"))
     }
 
-    func testAddAndResetCancelDragState() {
+    func testAddAndResetCancelDragState() async {
         let store = makeStore("CancelDrag")
         let first = store.placed[0]
 
@@ -601,7 +601,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertNil(store.draggingID)
     }
 
-    func testAddAndRemoveTogglePlacement() {
+    func testAddAndRemoveTogglePlacement() async {
         let store = makeStore("Toggle")
         XCTAssertFalse(store.isMetricEnabled("cursor.credits"))
 
@@ -615,7 +615,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertFalse(store.isMetricEnabled("cursor.credits"))
     }
 
-    func testTogglingMetricDoesNotChangeCustomizeOrder() {
+    func testTogglingMetricDoesNotChangeCustomizeOrder() async {
         let store = makeStore("ToggleKeepsOrder")
         let before = store.orderedSupportedMetrics(for: "cursor").map(\.id)
         XCTAssertFalse(store.isMetricEnabled("cursor.credits"))
@@ -627,13 +627,13 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertEqual(store.orderedSupportedMetrics(for: "cursor").map(\.id), before)
     }
 
-    func testFreshCustomizeOrderFollowsProviderDeclarations() {
+    func testFreshCustomizeOrderFollowsProviderDeclarations() async {
         let registry = WidgetRegistry.from([
             ClaudeProvider(),
             CodexProvider(),
-            DevinProvider(),
             GrokProvider(),
-            CursorProvider()
+            UnsupportedDevinProvider(),
+            UnsupportedCursorProvider()
         ])
         let store = LayoutStore(registry: registry, defaults: makeDefaults("FreshCustomizeOrder"), storageKey: "layout")
 
@@ -646,27 +646,21 @@ final class LayoutStoreTests: XCTestCase {
             "codex.credits", "codex.rateLimitResets",
             "codex.trend", "codex.today", "codex.yesterday", "codex.last30"
         ])
-        XCTAssertEqual(store.orderedSupportedMetrics(for: "devin").map(\.id), [
-            "devin.daily", "devin.weekly", "devin.extra"
-        ])
+        XCTAssertTrue(store.orderedSupportedMetrics(for: "devin").isEmpty)
         XCTAssertEqual(store.orderedSupportedMetrics(for: "grok").map(\.id), [
             "grok.weekly", "grok.payAsYouGo",
             "grok.trend", "grok.today", "grok.yesterday", "grok.last30"
         ])
-        // Cursor's spend tiles + usage trend are enabled, so they trail the live meters in declaration order.
-        XCTAssertEqual(store.orderedSupportedMetrics(for: "cursor").map(\.id), [
-            "cursor.usage", "cursor.auto", "cursor.api", "cursor.onDemand", "cursor.requests",
-            "cursor.credits", "cursor.trend", "cursor.today", "cursor.yesterday", "cursor.last30"
-        ])
+        XCTAssertTrue(store.orderedSupportedMetrics(for: "cursor").isEmpty)
     }
 
-    func testFreshDefaultLayoutMatchesRecommendedMetricSections() {
+    func testFreshDefaultLayoutMatchesRecommendedMetricSections() async {
         let registry = WidgetRegistry.from([
             ClaudeProvider(),
             CodexProvider(),
-            DevinProvider(),
             GrokProvider(),
-            CursorProvider()
+            UnsupportedDevinProvider(),
+            UnsupportedCursorProvider()
         ])
         let store = LayoutStore(registry: registry, defaults: makeDefaults("RecommendedDefaults"), storageKey: "layout")
 
@@ -675,16 +669,10 @@ final class LayoutStoreTests: XCTestCase {
             "claude.extra", "claude.today", "claude.yesterday", "claude.last30",
             "codex.session", "codex.weekly", "codex.spark", "codex.sparkWeekly", "codex.trend",
             "codex.credits", "codex.rateLimitResets", "codex.today", "codex.yesterday", "codex.last30",
-            "devin.daily", "devin.weekly", "devin.extra",
             "grok.weekly", "grok.trend",
             "grok.payAsYouGo", "grok.today", "grok.yesterday", "grok.last30",
-            // Cursor spend tiles + usage trend are enabled, joining its live meters in the default layout.
-            "cursor.usage", "cursor.auto", "cursor.api", "cursor.trend",
-            "cursor.onDemand", "cursor.today", "cursor.yesterday", "cursor.last30"
         ]))
         XCTAssertFalse(store.isMetricEnabled("claude.sonnet"))
-        XCTAssertFalse(store.isMetricEnabled("cursor.requests"))
-        XCTAssertFalse(store.isMetricEnabled("cursor.credits"))
 
         let primaryByProvider = Dictionary(uniqueKeysWithValues: store.customizeGroups.map {
             ($0.provider.id, $0.alwaysShownMetrics.map(\.id))
@@ -703,22 +691,17 @@ final class LayoutStoreTests: XCTestCase {
             "codex.spark", "codex.sparkWeekly",
             "codex.credits", "codex.rateLimitResets", "codex.today", "codex.yesterday", "codex.last30"
         ])
-        XCTAssertEqual(primaryByProvider["devin"], ["devin.daily", "devin.weekly"])
-        XCTAssertEqual(expandedByProvider["devin"], ["devin.extra"])
+        XCTAssertNil(primaryByProvider["devin"])
+        XCTAssertNil(expandedByProvider["devin"])
         XCTAssertEqual(primaryByProvider["grok"], ["grok.weekly", "grok.trend"])
         XCTAssertEqual(expandedByProvider["grok"], [
             "grok.payAsYouGo", "grok.today", "grok.yesterday", "grok.last30"
         ])
-        // Cursor spend tiles + usage trend are enabled: the trend joins the primary rows, and the
-        // today/yesterday/last30 rows sit below the caret alongside the other secondary metrics.
-        XCTAssertEqual(primaryByProvider["cursor"], ["cursor.usage", "cursor.auto", "cursor.api", "cursor.trend"])
-        XCTAssertEqual(expandedByProvider["cursor"], [
-            "cursor.onDemand", "cursor.requests", "cursor.credits",
-            "cursor.today", "cursor.yesterday", "cursor.last30"
-        ])
+        XCTAssertNil(primaryByProvider["cursor"])
+        XCTAssertNil(expandedByProvider["cursor"])
     }
 
-    func testMetricOrderPersistsWhileMetricIsDisabled() {
+    func testMetricOrderPersistsWhileMetricIsDisabled() async {
         let defaults = makeDefaults("DisabledMetricOrder")
         let store = LayoutStore(
             registry: .mock,
@@ -749,7 +732,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertEqual(reloaded.orderedSupportedMetrics(for: "claude").map(\.id).first, "claude.extra")
     }
 
-    func testFreshStoreSeedsDefaultPins() {
+    func testFreshStoreSeedsDefaultPins() async {
         let store = makeStore("SeedPins")
         let expected = Set(DefaultLayout.pinnedMetricIDs.filter { MockData.descriptor($0) != nil })
 
@@ -757,7 +740,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertEqual(store.pinnedMetricIDs, expected)
     }
 
-    func testUnpinningEverythingPersistsAndIsNotReseeded() {
+    func testUnpinningEverythingPersistsAndIsNotReseeded() async {
         let defaults = makeDefaults("UnpinAll")
         let store = LayoutStore(registry: .mock, defaults: defaults, storageKey: "layout")
         XCTAssertFalse(store.pinnedMetricIDs.isEmpty)
@@ -769,7 +752,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertTrue(reloaded.pinnedMetricIDs.isEmpty, "an explicitly emptied pin set must not be reseeded")
     }
 
-    func testResetToDefaultRestoresDefaultPins() {
+    func testResetToDefaultRestoresDefaultPins() async {
         let store = makeStore("ResetPins")
         for id in store.pinnedMetricIDs { store.setPinned(false, for: id) }
         XCTAssertTrue(store.pinnedMetricIDs.isEmpty)
@@ -780,7 +763,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertEqual(store.pinnedMetricIDs, expected)
     }
 
-    func testProviderReorderPreservesAnAbsentAccountCardSlot() {
+    func testProviderReorderPreservesAnAbsentAccountCardSlot() async {
         let defaults = makeDefaults("ReorderAbsentAccountCard")
         let storageKey = "layout"
         let hidden = "claude@hidden"
@@ -799,7 +782,7 @@ final class LayoutStoreTests: XCTestCase {
         )
     }
 
-    func testTranslatedDefaultsSeedAnAccountCardTheFirstTimeItAppears() {
+    func testTranslatedDefaultsSeedAnAccountCardTheFirstTimeItAppears() async {
         // An existing user's layout predates the account card entirely; when the card first enters
         // the registry, its family's default metrics seed for it (enabled), because translated ids
         // are never part of the seeded-defaults baseline.
@@ -845,7 +828,7 @@ final class LayoutStoreTests: XCTestCase {
         )
     }
 
-    func testResetToDefaultRestoresProviderOrderAndMarksDefaultsSeeded() {
+    func testResetToDefaultRestoresProviderOrderAndMarksDefaultsSeeded() async {
         let defaults = makeDefaults("ResetSeeded")
         let store = LayoutStore(
             registry: .mock,
@@ -876,7 +859,7 @@ final class LayoutStoreTests: XCTestCase {
 
     // MARK: - On Demand membership
 
-    func testDividerDragMovesMetricBelowDividerAndPersists() {
+    func testDividerDragMovesMetricBelowDividerAndPersists() async {
         let defaults = makeDefaults("ExpandMove")
         // Hermetic: start with nothing below the caret (independent of DefaultLayout's seeding).
         let store = LayoutStore(registry: .mock, defaults: defaults, storageKey: "layout", defaultExpandedMetricIDs: [])
@@ -896,7 +879,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertTrue(reloaded.expandedMetricIDs.contains(first))
     }
 
-    func testDividerDragIsNoOpWhenAlreadyInSection() {
+    func testDividerDragIsNoOpWhenAlreadyInSection() async {
         let store = LayoutStore(registry: .mock, defaults: makeDefaults("ExpandNoOp"), storageKey: "layout", defaultExpandedMetricIDs: [])
         guard let id = store.orderedSupportedMetrics(for: "claude").map(\.id).first else {
             return XCTFail("missing Claude metrics")
@@ -906,7 +889,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertFalse(moveMetric(id, expanded: true, in: store), "already expanded")
     }
 
-    func testDraggingMetricOntoExpandedRowTucksItAway() {
+    func testDraggingMetricOntoExpandedRowTucksItAway() async {
         let store = LayoutStore(
             registry: .mock,
             defaults: makeDefaults("DragAcross"),
@@ -928,7 +911,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertTrue(expanded.contains(dragged) && expanded.contains(target))
     }
 
-    func testDraggingExpandedMetricOntoAlwaysShownRowBringsItBack() {
+    func testDraggingExpandedMetricOntoAlwaysShownRowBringsItBack() async {
         let store = LayoutStore(
             registry: .mock,
             defaults: makeDefaults("DragBack"),
@@ -946,7 +929,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertFalse(store.expandedMetricIDs.contains(dragged), "dropping onto an always-shown row brings the dragged row back")
     }
 
-    func testApplyingDividerOrderMovesMetricBelowFold() {
+    func testApplyingDividerOrderMovesMetricBelowFold() async {
         let store = LayoutStore(
             registry: .mock,
             defaults: makeDefaults("DividerDown"),
@@ -968,7 +951,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertTrue(store.expandedMetricIDs.contains("cursor.requests"))
     }
 
-    func testApplyingDividerOrderMovesMetricAboveFold() {
+    func testApplyingDividerOrderMovesMetricAboveFold() async {
         let store = LayoutStore(
             registry: .mock,
             defaults: makeDefaults("DividerUp"),
@@ -990,7 +973,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertFalse(store.expandedMetricIDs.contains("cursor.requests"))
     }
 
-    func testApplyingVisibleDividerOrderKeepsDisabledMetricsInPlace() {
+    func testApplyingVisibleDividerOrderKeepsDisabledMetricsInPlace() async {
         let store = LayoutStore(
             registry: .mock,
             defaults: makeDefaults("VisibleDividerKeepsDisabled"),
@@ -1014,7 +997,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertTrue(store.expandedMetricIDs.contains("cursor.requests"))
     }
 
-    func testDisabledMetricKeepsExpandedMembership() {
+    func testDisabledMetricKeepsExpandedMembership() async {
         let defaults = makeDefaults("DisabledExpanded")
         let store = LayoutStore(
             registry: .mock,
@@ -1039,7 +1022,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertTrue(reloaded.expandedMetricIDs.contains("claude.extra"))
     }
 
-    func testFreshLayoutSeedsDefaultExpanded() {
+    func testFreshLayoutSeedsDefaultExpanded() async {
         let store = LayoutStore(
             registry: .mock,
             defaults: makeDefaults("FreshExpanded"),
@@ -1049,7 +1032,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertTrue(store.expandedMetricIDs.contains("claude.weekly"))
     }
 
-    func testExistingLayoutDoesNotSeedExpanded() {
+    func testExistingLayoutDoesNotSeedExpanded() async {
         let defaults = makeDefaults("ExistingNoExpand")
         saveStored([PlacedWidget(descriptorID: "claude.session")], forKey: "layout", in: defaults)
         let store = LayoutStore(
@@ -1061,7 +1044,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertFalse(store.expandedMetricIDs.contains("claude.weekly"), "an existing layout keeps every metric always-shown")
     }
 
-    func testResetRestoresDefaultExpanded() {
+    func testResetRestoresDefaultExpanded() async {
         let store = LayoutStore(
             registry: .mock,
             defaults: makeDefaults("ResetExpand"),
@@ -1075,7 +1058,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertTrue(store.expandedMetricIDs.contains("claude.weekly"))
     }
 
-    func testUnknownPersistedExpandedIDsAreRetainedAsInvisibleTombstones() {
+    func testUnknownPersistedExpandedIDsAreRetainedAsInvisibleTombstones() async {
         let defaults = makeDefaults("InvalidExpand")
         saveStored([PlacedWidget(descriptorID: "claude.session")], forKey: "layout", in: defaults)
         defaults.set(["claude.session", "missing.metric"], forKey: "layout.expandedMetrics")
@@ -1088,7 +1071,7 @@ final class LayoutStoreTests: XCTestCase {
         )
     }
 
-    func testDisplayGroupsPartitionEnabledMetrics() {
+    func testDisplayGroupsPartitionEnabledMetrics() async {
         let store = LayoutStore(
             registry: .mock,
             defaults: makeDefaults("DisplayPartition"),
@@ -1107,7 +1090,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertEqual(group?.hasExpandedMetrics, true)
     }
 
-    func testProviderWithOnlyExpandedMetricsStillShowsRows() {
+    func testProviderWithOnlyExpandedMetricsStillShowsRows() async {
         // Only session + weekly enabled, both primary to start, so expanding both makes the whole
         // provider expanded — independent of DefaultLayout's seeding.
         let store = LayoutStore(
@@ -1126,7 +1109,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertTrue(group?.expandedWidgets.isEmpty ?? false)
     }
 
-    func testProviderExpandedStatePersistsAcrossReload() {
+    func testProviderExpandedStatePersistsAcrossReload() async {
         let defaults = makeDefaults("ProviderExpanded")
         let store = LayoutStore(registry: .mock, defaults: defaults, storageKey: "layout")
 
@@ -1137,7 +1120,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertTrue(reloaded.isProviderExpanded("codex"))
     }
 
-    func testProviderExpandedStateCanCollapseAndPersists() {
+    func testProviderExpandedStateCanCollapseAndPersists() async {
         let defaults = makeDefaults("ProviderCollapsed")
         let store = LayoutStore(registry: .mock, defaults: defaults, storageKey: "layout")
         XCTAssertTrue(store.setProviderExpanded(true, for: "codex"))
@@ -1147,7 +1130,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertFalse(reloaded.isProviderExpanded("codex"))
     }
 
-    func testInvalidPersistedExpandedProviderIDsAreDropped() {
+    func testInvalidPersistedExpandedProviderIDsAreDropped() async {
         let defaults = makeDefaults("InvalidProviderExpanded")
         defaults.set(["codex", "missing"], forKey: "layout.expandedProviders")
 
@@ -1156,7 +1139,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertFalse(store.isProviderExpanded("missing"))
     }
 
-    func testResetClearsProviderExpandedState() {
+    func testResetClearsProviderExpandedState() async {
         let store = LayoutStore(registry: .mock, defaults: makeDefaults("ResetProviderExpanded"), storageKey: "layout")
         XCTAssertTrue(store.setProviderExpanded(true, for: "codex"))
 
@@ -1165,7 +1148,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertFalse(store.isProviderExpanded("codex"))
     }
 
-    func testResetProviderRestoresOneProviderAndLeavesOthersAndOrderUntouched() {
+    func testResetProviderRestoresOneProviderAndLeavesOthersAndOrderUntouched() async {
         let defaults = makeDefaults("ResetOneProvider")
         let store = LayoutStore(
             registry: .mock,
@@ -1212,7 +1195,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertEqual(store.customizeGroups.map(\.provider.id), orderBefore)
     }
 
-    func testResetProviderIsNoOpForUnknownProvider() {
+    func testResetProviderIsNoOpForUnknownProvider() async {
         let store = makeStore("ResetUnknownProvider")
         let before = store.placed.map(\.descriptorID)
         store.resetProvider("nope")
@@ -1221,7 +1204,7 @@ final class LayoutStoreTests: XCTestCase {
 
     // MARK: - Customize master/detail (L1 list + L2 detail)
 
-    func testCustomizeProviderRowsIncludesAllProvidersRegardlessOfEnablement() {
+    func testCustomizeProviderRowsIncludesAllProvidersRegardlessOfEnablement() async {
         // Disable Codex; L1 must still list it (greyed), in the registry's provider order.
         let store = LayoutStore(
             registry: .mock,
@@ -1236,14 +1219,14 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertTrue(store.customizeProviderRows.first { $0.id == "claude" }?.isEnabled ?? false)
     }
 
-    func testCustomizeProviderRowsCarriesMetricCounts() {
+    func testCustomizeProviderRowsCarriesMetricCounts() async {
         let store = makeStore("RowCounts")
         for row in store.customizeProviderRows {
             XCTAssertEqual(row.metricCount, MockData.descriptors(for: row.id).count)
         }
     }
 
-    func testCustomizeDetailReturnsMetricsEvenWhenDisabled() {
+    func testCustomizeDetailReturnsMetricsEvenWhenDisabled() async {
         let store = LayoutStore(
             registry: .mock,
             defaults: makeDefaults("DetailWhenDisabled"),
@@ -1257,7 +1240,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertEqual(detail?.metrics.map(\.id), store.orderedSupportedMetrics(for: "codex").map(\.id))
     }
 
-    func testCustomizeDetailSplitsAcrossDivider() {
+    func testCustomizeDetailSplitsAcrossDivider() async {
         let store = LayoutStore(
             registry: .mock,
             defaults: makeDefaults("DetailSplit"),
@@ -1270,12 +1253,12 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertEqual(detail?.alwaysShownMetrics.map(\.id), ["claude.session", "claude.extra", "claude.today"])
     }
 
-    func testCustomizeDetailIsNilForUnknownProvider() {
+    func testCustomizeDetailIsNilForUnknownProvider() async {
         let store = makeStore("DetailUnknown")
         XCTAssertNil(store.customizeDetail(for: "nope"))
     }
 
-    func testMetricCountMatchesRegistryDescriptors() {
+    func testMetricCountMatchesRegistryDescriptors() async {
         let store = makeStore("MetricCount")
         for id in MockData.providers.map(\.id) {
             XCTAssertEqual(store.metricCount(for: id), MockData.descriptors(for: id).count)
@@ -1283,7 +1266,7 @@ final class LayoutStoreTests: XCTestCase {
         XCTAssertEqual(store.metricCount(for: "missing"), 0)
     }
 
-    func testCustomizeProviderIDClearsWhenLeavingCustomize() {
+    func testCustomizeProviderIDClearsWhenLeavingCustomize() async {
         let store = makeStore("RouteClears")
         store.screen = .customize
         store.customizeProviderID = "claude"
@@ -1303,7 +1286,7 @@ final class LayoutStoreTests: XCTestCase {
 
     /// `clearShareConfirmation` hides the pill immediately and cancels the auto-clear task, so a
     /// confirmation mid-countdown can't reappear stale after the popover closes and reopens.
-    func testClearShareConfirmationHidesPillAndCancelsTimer() {
+    func testClearShareConfirmationHidesPillAndCancelsTimer() async {
         let store = makeStore("ShareConfirmationClear")
         XCTAssertFalse(store.shareConfirmation)
 

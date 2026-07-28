@@ -10,13 +10,13 @@ import XCTest
 final class StalenessLabelTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
-    func testFreshSnapshotHasNoStalenessLabel() {
+    func testFreshSnapshotHasNoStalenessLabel() async {
         let store = makeStore()
         store.snapshots["devin"] = snapshot(refreshedAt: now)
         XCTAssertNil(store.stalenessHint(for: "devin"))
     }
 
-    func testSnapshotWithinThresholdHasNoStalenessLabel() {
+    func testSnapshotWithinThresholdHasNoStalenessLabel() async {
         // One refresh interval old is normal right before the next pass — must not flicker a hint on
         // healthy providers, so the threshold sits above a single interval.
         let store = makeStore()
@@ -24,41 +24,41 @@ final class StalenessLabelTests: XCTestCase {
         XCTAssertNil(store.stalenessHint(for: "devin"))
     }
 
-    func testStaleSnapshotSurfacesOutdatedHint() {
+    func testStaleSnapshotSurfacesOutdatedHint() async {
         let store = makeStore()
         store.snapshots["devin"] = snapshot(refreshedAt: now.addingTimeInterval(-3 * 60 * 60))
         XCTAssertEqual(store.stalenessHint(for: "devin"),
                        StalenessHint(label: "Outdated", tooltip: "Last updated 3h ago"))
     }
 
-    func testSnapshotExactlyAtThresholdIsStale() {
+    func testSnapshotExactlyAtThresholdIsStale() async {
         // Pins the `>=` boundary: exactly `stalenessThreshold` old must already count as stale.
         let store = makeStore()
         store.snapshots["devin"] = snapshot(refreshedAt: now.addingTimeInterval(-WidgetDataStore.stalenessThreshold))
         XCTAssertNotNil(store.stalenessHint(for: "devin"))
     }
 
-    func testSnapshotJustBelowThresholdIsNotStale() {
+    func testSnapshotJustBelowThresholdIsNotStale() async {
         // One second under the threshold must stay clean — locks the boundary against drift.
         let store = makeStore()
         store.snapshots["devin"] = snapshot(refreshedAt: now.addingTimeInterval(-(WidgetDataStore.stalenessThreshold - 1)))
         XCTAssertNil(store.stalenessHint(for: "devin"))
     }
 
-    func testVeryStaleSnapshotFormatsTooltipInDays() {
+    func testVeryStaleSnapshotFormatsTooltipInDays() async {
         let store = makeStore()
         store.snapshots["devin"] = snapshot(refreshedAt: now.addingTimeInterval(-3 * 24 * 60 * 60))
         XCTAssertEqual(store.stalenessHint(for: "devin")?.tooltip, "Last updated 3d 0h ago")
     }
 
-    func testFutureRefreshedAtHasNoStalenessLabel() {
+    func testFutureRefreshedAtHasNoStalenessLabel() async {
         // Clock skew can stamp a snapshot in the future; a negative age must never render a hint.
         let store = makeStore()
         store.snapshots["devin"] = snapshot(refreshedAt: now.addingTimeInterval(60 * 60))
         XCTAssertNil(store.stalenessHint(for: "devin"))
     }
 
-    func testMissingSnapshotHasNoStalenessLabel() {
+    func testMissingSnapshotHasNoStalenessLabel() async {
         let store = makeStore()
         XCTAssertNil(store.stalenessHint(for: "devin"))
     }

@@ -3,7 +3,7 @@ import XCTest
 
 @MainActor
 final class LayoutBootstrapTests: XCTestCase {
-    func testFreshInstallUsesCurrentDefaults() {
+    func testFreshInstallUsesCurrentDefaults() async {
         let (persistence, _) = makePersistence("Fresh")
 
         let state = LayoutBootstrap.load(
@@ -21,7 +21,7 @@ final class LayoutBootstrapTests: XCTestCase {
         XCTAssertFalse(state.shouldPersistPlaced)
     }
 
-    func testExistingLayoutUsesLegacyBaselineWithoutRestoringRemovedMetric() {
+    func testExistingLayoutUsesLegacyBaselineWithoutRestoringRemovedMetric() async {
         let (persistence, _) = makePersistence("ExistingBaseline")
         persistence.savePlaced([PlacedWidget(descriptorID: "claude.session")])
 
@@ -39,7 +39,7 @@ final class LayoutBootstrapTests: XCTestCase {
         XCTAssertEqual(state.seededDefaultsToPersist, ["claude.session", "claude.weekly"])
     }
 
-    func testPreviouslySeededMetricStaysOffWhenUserDisabledIt() {
+    func testPreviouslySeededMetricStaysOffWhenUserDisabledIt() async {
         let (persistence, _) = makePersistence("UserDisabled")
         persistence.savePlaced([PlacedWidget(descriptorID: "claude.session")])
         persistence.saveSeededDefaults(["claude.session", "claude.weekly"])

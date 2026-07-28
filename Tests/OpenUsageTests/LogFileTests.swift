@@ -3,7 +3,7 @@ import XCTest
 
 /// Covers the resolved path suffix (mirrors the Tauri `builds_log_file_path_from_log_dir` test) and
 /// the 10 MB single-archive rotation / launch-time trim. All file I/O is confined to a per-test temp
-/// directory — never touches `~/Library/Logs`.
+/// directory — never touches the user's XDG state directory.
 final class LogFileTests: XCTestCase {
     private var tempDir: URL!
 
@@ -20,7 +20,7 @@ final class LogFileTests: XCTestCase {
 
     func testResolvedPathEndsWithExpectedSuffix() {
         XCTAssertTrue(
-            LogFile.url.path.hasSuffix("Logs/OpenUsage/OpenUsage.log"),
+            LogFile.url.path.hasSuffix("openusage/OpenUsage.log"),
             "unexpected log path: \(LogFile.url.path)"
         )
     }

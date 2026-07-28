@@ -5,7 +5,7 @@ import XCTest
 /// empty suite means everything is on and the choice survives relaunch.
 @MainActor
 final class ProviderEnablementStoreTests: XCTestCase {
-    func testEmptySuiteEnablesEverything() {
+    func testEmptySuiteEnablesEverything() async {
         let store = ProviderEnablementStore(defaults: makeDefaults("empty"))
 
         XCTAssertTrue(store.disabledIDs.isEmpty)
@@ -13,7 +13,7 @@ final class ProviderEnablementStoreTests: XCTestCase {
         XCTAssertTrue(store.isEnabled("a-provider-that-ships-next-year"))
     }
 
-    func testDisablingPersistsAcrossInstances() {
+    func testDisablingPersistsAcrossInstances() async {
         let defaults = makeDefaults("persist")
         let store = ProviderEnablementStore(defaults: defaults)
 
@@ -28,7 +28,7 @@ final class ProviderEnablementStoreTests: XCTestCase {
         XCTAssertTrue(reloaded.isEnabled("claude"))
     }
 
-    func testReEnablingClearsDisabledStateAndPersists() {
+    func testReEnablingClearsDisabledStateAndPersists() async {
         let defaults = makeDefaults("re-enable")
         let store = ProviderEnablementStore(defaults: defaults)
 
@@ -45,16 +45,16 @@ final class ProviderEnablementStoreTests: XCTestCase {
 
     // MARK: - Early-refresh signal
 
-    func testRealChangePostsDidChangeNotification() {
+    func testRealChangePostsDidChangeNotification() async {
         let store = ProviderEnablementStore(defaults: makeDefaults("notify-change"))
         let posted = XCTNSNotificationExpectation(name: ProviderEnablementStore.didChangeNotification)
 
         store.setEnabled(false, for: "codex")   // enabled -> disabled: a real change
 
-        wait(for: [posted], timeout: 1)
+        XCTAssertEqual(XCTWaiter.wait(for: [posted], timeout: 1), .completed)
     }
 
-    func testNoOpToggleDoesNotPostDidChangeNotification() {
+    func testNoOpToggleDoesNotPostDidChangeNotification() async {
         // The refresh loop wakes on this notification; a redundant toggle must not wake it (and re-probe).
         let store = ProviderEnablementStore(defaults: makeDefaults("notify-noop"))
         let notPosted = XCTNSNotificationExpectation(name: ProviderEnablementStore.didChangeNotification)
@@ -62,10 +62,10 @@ final class ProviderEnablementStoreTests: XCTestCase {
 
         store.setEnabled(true, for: "codex")    // already enabled (empty suite): a no-op
 
-        wait(for: [notPosted], timeout: 0.2)
+        XCTAssertEqual(XCTWaiter.wait(for: [notPosted], timeout: 0.2), .completed)
     }
 
-    func testOnProviderEnabledFiresOnEnableOnly() {
+    func testOnProviderEnabledFiresOnEnableOnly() async {
         // Wired to clear the failure backoff; must fire on a real enable, never on disable or a no-op.
         let store = ProviderEnablementStore(defaults: makeDefaults("on-enable"))
         var enabledIDs: [String] = []
@@ -80,7 +80,7 @@ final class ProviderEnablementStoreTests: XCTestCase {
 
     // MARK: - Enabled-list mode (fresh installs)
 
-    func testSeedingSwitchesToEnabledListMode() {
+    func testSeedingSwitchesToEnabledListMode() async {
         let defaults = makeDefaults("seed")
         let store = ProviderEnablementStore(defaults: defaults)
 
@@ -98,7 +98,7 @@ final class ProviderEnablementStoreTests: XCTestCase {
         XCTAssertFalse(reloaded.isEnabled("grok"))
     }
 
-    func testTogglesPersistInEnabledListMode() {
+    func testTogglesPersistInEnabledListMode() async {
         let defaults = makeDefaults("enabled-toggles")
         let store = ProviderEnablementStore(defaults: defaults)
         store.seedEnabledProviders(["claude"])
@@ -112,7 +112,7 @@ final class ProviderEnablementStoreTests: XCTestCase {
         XCTAssertFalse(reloaded.isEnabled("claude"))
     }
 
-    func testReseedFiresOnProviderEnabledForNewlyOnOnly() {
+    func testReseedFiresOnProviderEnabledForNewlyOnOnly() async {
         let store = ProviderEnablementStore(defaults: makeDefaults("reseed-enable"))
         store.seedEnabledProviders(["claude", "codex"])
         var enabledIDs: [String] = []
@@ -124,7 +124,7 @@ final class ProviderEnablementStoreTests: XCTestCase {
         XCTAssertEqual(enabledIDs, ["grok"])
     }
 
-    func testNoOpReseedDoesNotNotify() {
+    func testNoOpReseedDoesNotNotify() async {
         let store = ProviderEnablementStore(defaults: makeDefaults("reseed-noop"))
         store.seedEnabledProviders(["claude"])
         let notPosted = XCTNSNotificationExpectation(name: ProviderEnablementStore.didChangeNotification)
@@ -132,10 +132,10 @@ final class ProviderEnablementStoreTests: XCTestCase {
 
         store.seedEnabledProviders(["claude"])
 
-        wait(for: [notPosted], timeout: 0.2)
+        XCTAssertEqual(XCTWaiter.wait(for: [notPosted], timeout: 0.2), .completed)
     }
 
-    func testLegacyModeIgnoresEnabledListUntilSeeded() {
+    func testLegacyModeIgnoresEnabledListUntilSeeded() async {
         // An existing install (disabled-list mode) must keep its semantics: absent enabled key means
         // everything is on except the explicitly disabled IDs.
         let defaults = makeDefaults("legacy-untouched")
@@ -150,7 +150,7 @@ final class ProviderEnablementStoreTests: XCTestCase {
 
     // MARK: - Known-provider set
 
-    func testRegisterKnownProvidersReturnsNewOnesAndPersists() {
+    func testRegisterKnownProvidersReturnsNewOnesAndPersists() async {
         let defaults = makeDefaults("known")
         let store = ProviderEnablementStore(defaults: defaults)
         XCTAssertTrue(store.knownIDs.isEmpty)
@@ -163,7 +163,7 @@ final class ProviderEnablementStoreTests: XCTestCase {
         XCTAssertEqual(reloaded.knownIDs, ["claude", "codex", "grok"])
     }
 
-    func testRegisterKnownProvidersDoesNotTouchEnablement() {
+    func testRegisterKnownProvidersDoesNotTouchEnablement() async {
         // Pure bookkeeping: registering must not flip any toggle or wake the refresh loop.
         let store = ProviderEnablementStore(defaults: makeDefaults("known-pure"))
         store.seedEnabledProviders(["claude"])
@@ -174,7 +174,7 @@ final class ProviderEnablementStoreTests: XCTestCase {
 
         XCTAssertEqual(store.enabledIDs, ["claude"])
         XCTAssertFalse(store.isEnabled("grok"))
-        wait(for: [notPosted], timeout: 0.2)
+        XCTAssertEqual(XCTWaiter.wait(for: [notPosted], timeout: 0.2), .completed)
     }
 
     private func makeDefaults(_ name: String) -> UserDefaults {

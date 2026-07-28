@@ -79,14 +79,14 @@ final class ResetDisplayTests: XCTestCase {
         // This one pins the wiring: the descriptor opt-in replaced a model-level widget-ID set, so a
         // provider dropping (or spuriously gaining) the flag must fail here, not ship silently.
         let providers: [ProviderRuntime] = [
-            ClaudeProvider(), CodexProvider(), CursorProvider(),
-            AntigravityProvider(), CopilotProvider(), DevinProvider(),
-            GrokProvider(), OpenRouterProvider(), ZAIProvider()
+            ClaudeProvider(), CodexProvider(), GrokProvider(),
+            UnsupportedAntigravityProvider(), UnsupportedCopilotProvider(),
+            UnsupportedCursorProvider(), UnsupportedDevinProvider(),
+            UnsupportedOpenRouterProvider(), UnsupportedPiProvider(), UnsupportedZAIProvider()
         ]
         let descriptors = providers.flatMap(\.widgetDescriptors)
         let sessionIDs = Set(descriptors.filter(\.sample.isSessionWindow).map(\.id))
-        XCTAssertEqual(sessionIDs, ["claude.session",
-                                    "antigravity.geminiPro", "antigravity.claude"])
+        XCTAssertEqual(sessionIDs, ["claude.session"])
 
         // Same wiring pin for the menu-bar tray suffix (it replaced a title-string match).
         let suffixed = descriptors.filter { $0.sample.traySuffix != nil }

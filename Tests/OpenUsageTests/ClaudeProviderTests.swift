@@ -2,7 +2,7 @@ import XCTest
 @testable import OpenUsage
 
 final class ClaudeAuthStoreTests: XCTestCase {
-    func testParsesHexEncodedCredentials() {
+    func testParsesHexEncodedCredentials() async {
         let raw = #"{"claudeAiOauth":{"accessToken":"token","subscriptionType":"pro"}}"#
         let hex = raw.utf8.map { String(format: "%02x", $0) }.joined()
 
@@ -12,7 +12,7 @@ final class ClaudeAuthStoreTests: XCTestCase {
         XCTAssertEqual(credentials?.claudeAiOauth?.subscriptionType, "pro")
     }
 
-    func testCredentialDiagnosticsLabelIsTokenFreeWithSourceRefreshAndExpiredFlags() {
+    func testCredentialDiagnosticsLabelIsTokenFreeWithSourceRefreshAndExpiredFlags() async {
         // The info-level "refresh start" / fallback diagnostics must name the source kind and whether each
         // candidate carries a refresh token + is already expired — never any token value (#738 diagnosis).
         let now = Date(timeIntervalSince1970: 1_000_000) // 1_000_000_000 ms
@@ -45,7 +45,7 @@ final class ClaudeAuthStoreTests: XCTestCase {
         XCTAssertEqual(unknownExpiry.diagnosticsLabel(now: now), "keychainLegacy refresh=no expired=unknown")
     }
 
-    func testPrefersCurrentUserKeychainCredentialsBeforeFile() {
+    func testPrefersCurrentUserKeychainCredentialsBeforeFile() async {
         let files = FakeFiles([
             "/tmp/claude/.credentials.json": #"{"claudeAiOauth":{"accessToken":"file-token","subscriptionType":"pro"}}"#
         ])
@@ -65,7 +65,7 @@ final class ClaudeAuthStoreTests: XCTestCase {
         XCTAssertEqual(credentials?.oauth.subscriptionType, "max")
     }
 
-    func testPrefersKeychainOverFileEvenWhenFileTokenExpiresLater() {
+    func testPrefersKeychainOverFileEvenWhenFileTokenExpiresLater() async {
         // #738 regression: the keychain is Claude Code's live source of truth, so it must win even when a
         // stale `~/.claude/.credentials.json` carries a *later* expiry. Ranking purely by expiry (the old
         // #694 behavior) let that stale file outrank the live keychain and starved token refresh. Both
@@ -88,7 +88,7 @@ final class ClaudeAuthStoreTests: XCTestCase {
         XCTAssertEqual(store.loadCredentialCandidates().first?.oauth.accessToken, "keychain-token")
     }
 
-    func testEnvironmentTokenIsInferenceOnly() {
+    func testEnvironmentTokenIsInferenceOnly() async {
         let store = ClaudeAuthStore(
             environment: FakeEnvironment(["CLAUDE_CODE_OAUTH_TOKEN": "env-token"]),
             files: FakeFiles(),
@@ -101,7 +101,7 @@ final class ClaudeAuthStoreTests: XCTestCase {
         XCTAssertEqual(store.liveUsageAvailability(credentials!), .inferenceOnlyToken)
     }
 
-    func testEnvTokenDoesNotShadowProfileScopedStoredLogin() {
+    func testEnvTokenDoesNotShadowProfileScopedStoredLogin() async {
         // An inference-only CLAUDE_CODE_OAUTH_TOKEN (often just ambiently exported and captured from the
         // login shell) must not shadow a real stored login that CAN read usage. The profile-scoped login
         // is preferred for the live usage call; the env token trails as an inference-only fallback.
@@ -123,7 +123,7 @@ final class ClaudeAuthStoreTests: XCTestCase {
         XCTAssertEqual(store.liveUsageAvailability(candidates[1]), .inferenceOnlyToken)
     }
 
-    func testEnvTokenIsSoleCandidateWhenStoredLoginCannotReadUsage() {
+    func testEnvTokenIsSoleCandidateWhenStoredLoginCannotReadUsage() async {
         // A stored login that itself lacks user:profile can't read usage either, so it is not preferred
         // over the env token; the env token stays the sole inference-only candidate (spend tiles still
         // load) — the headless/no-usable-login behavior is unchanged.
@@ -142,7 +142,7 @@ final class ClaudeAuthStoreTests: XCTestCase {
         XCTAssertEqual(store.liveUsageAvailability(candidates[0]), .inferenceOnlyToken)
     }
 
-    func testEnvFallbackBorrowsMetadataFromThePreferredLiveCapableLogin() {
+    func testEnvFallbackBorrowsMetadataFromThePreferredLiveCapableLogin() async {
         // When the first stored login is NOT live-capable but a later one is (an inference-only keychain
         // login plus a profile-scoped file login), the env fallback should inherit its display metadata
         // from the credential actually preferred (the file login), not from the keychain login we skipped.
@@ -168,7 +168,7 @@ final class ClaudeAuthStoreTests: XCTestCase {
         XCTAssertEqual(candidates[1].oauth.subscriptionType, "max")
     }
 
-    func testLiveUsageAvailabilityReflectsProfileScope() {
+    func testLiveUsageAvailabilityReflectsProfileScope() async {
         let store = ClaudeAuthStore(environment: FakeEnvironment(), files: FakeFiles(), keychain: FakeKeychain())
         func state(_ scopes: [String]?, inferenceOnly: Bool = false) -> ClaudeCredentialState {
             ClaudeCredentialState(
@@ -189,7 +189,7 @@ final class ClaudeAuthStoreTests: XCTestCase {
         XCTAssertEqual(store.liveUsageAvailability(state(["user:inference"], inferenceOnly: true)), .inferenceOnlyToken)
     }
 
-    func testMalformedCustomOAuthURLThrowsInsteadOfCrashing() {
+    func testMalformedCustomOAuthURLThrowsInsteadOfCrashing() async {
         // A malformed custom OAuth URL is system-boundary input: oauthConfig() must fail loudly
         // rather than force-unwrap a nil URL (which crashes) or silently fall back to prod.
         let store = ClaudeAuthStore(
@@ -211,7 +211,7 @@ final class ClaudeAuthStoreTests: XCTestCase {
 }
 
 final class ClaudeUsageMapperTests: XCTestCase {
-    func testMapsUsageWindowsExtraUsageAndPlan() throws {
+    func testMapsUsageWindowsExtraUsageAndPlan() async throws {
         let response = HTTPResponse(
             statusCode: 200,
             headers: [:],
@@ -238,7 +238,7 @@ final class ClaudeUsageMapperTests: XCTestCase {
         XCTAssertEqual(progress(mapped.lines, "Extra usage spent")?.limit, 10)
     }
 
-    func testMapsFableScopedWeeklyLimitFromLimitsArray() throws {
+    func testMapsFableScopedWeeklyLimitFromLimitsArray() async throws {
         // Anthropic moved per-model weekly windows into `limits[]` as `weekly_scoped` rows keyed by
         // `scope.model.display_name`; the legacy `seven_day_<model>` top-level keys now come back null.
         let response = HTTPResponse(
@@ -270,7 +270,7 @@ final class ClaudeUsageMapperTests: XCTestCase {
         XCTAssertEqual(progress(mapped.lines, "Fable")?.periodDurationMs, ClaudeUsageMapper.weeklyPeriodMs)
     }
 
-    func testUncappedExtraUsageIsAnUnboundedValuesRow() throws {
+    func testUncappedExtraUsageIsAnUnboundedValuesRow() async throws {
         // No `monthly_limit`: the spend has no cap, so it's an unbounded `.values` row (which formats
         // through `MetricFormatter`, matching the spend tiles) rather than a baked full-currency `.text`.
         let response = HTTPResponse(
@@ -293,7 +293,7 @@ final class ClaudeUsageMapperTests: XCTestCase {
         XCTAssertNil(progress(mapped.lines, "Extra usage spent"))
     }
 
-    func testMapsResetsAtFromMicrosecondTimestampWithoutTimezone() throws {
+    func testMapsResetsAtFromMicrosecondTimestampWithoutTimezone() async throws {
         let response = HTTPResponse(
             statusCode: 200,
             headers: [:],
@@ -309,7 +309,7 @@ final class ClaudeUsageMapperTests: XCTestCase {
         XCTAssertEqual(OpenUsageISO8601.string(from: resetsAt), "2099-06-01T12:00:00.123Z")
     }
 
-    func testMapsResetsAtFromUnixEpochNumber() throws {
+    func testMapsResetsAtFromUnixEpochNumber() async throws {
         let epochSeconds = 2_099_010_100.0
         let response = HTTPResponse(
             statusCode: 200,
@@ -326,7 +326,7 @@ final class ClaudeUsageMapperTests: XCTestCase {
         XCTAssertEqual(resetsAt.timeIntervalSince1970, epochSeconds, accuracy: 1)
     }
 
-    func testRateLimitRetryAfterBadge() {
+    func testRateLimitRetryAfterBadge() async {
         let mapped = ClaudeUsageMapper.rateLimitedUsage(
             credentials: ClaudeOAuth(subscriptionType: "pro"),
             retryAfterSeconds: 600

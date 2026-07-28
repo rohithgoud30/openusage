@@ -1,4 +1,4 @@
-import SwiftUI
+import Foundation
 import Observation
 
 /// Mutable layout: which widgets are enabled, provider order, and each provider's metric order.

@@ -1,6 +1,5 @@
-import Darwin
 import Foundation
-import Security
+import Glibc
 
 protocol EnvironmentReading: Sendable {
     func value(for name: String) -> String?
@@ -89,33 +88,33 @@ struct LocalTextFileAccessor: TextFileAccessing {
             ".\(destination.lastPathComponent).\(UUID().uuidString).tmp"
         )
         let descriptor = temporary.path.withCString {
-            Darwin.open($0, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, Self.privateFileMode)
+            Glibc.open($0, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, Self.privateFileMode)
         }
         guard descriptor >= 0 else { throw Self.currentPOSIXError() }
 
         var descriptorIsOpen = true
         var temporaryExists = true
         defer {
-            if descriptorIsOpen { _ = Darwin.close(descriptor) }
+            if descriptorIsOpen { _ = Glibc.close(descriptor) }
             if temporaryExists {
-                temporary.path.withCString { _ = Darwin.unlink($0) }
+                temporary.path.withCString { _ = Glibc.unlink($0) }
             }
         }
 
         // A process umask may only remove permissions at creation. Reassert the exact private mode on
         // the still-unpublished inode before writing or renaming it into place.
-        guard Darwin.fchmod(descriptor, Self.privateFileMode) == 0 else {
+        guard Glibc.fchmod(descriptor, Self.privateFileMode) == 0 else {
             throw Self.currentPOSIXError()
         }
         try Self.writeAll(Data(text.utf8), to: descriptor)
-        guard Darwin.fsync(descriptor) == 0 else { throw Self.currentPOSIXError() }
-        let closeResult = Darwin.close(descriptor)
+        guard Glibc.fsync(descriptor) == 0 else { throw Self.currentPOSIXError() }
+        let closeResult = Glibc.close(descriptor)
         descriptorIsOpen = false
         guard closeResult == 0 else { throw Self.currentPOSIXError() }
 
         let renameResult = temporary.path.withCString { source in
             expanded.withCString { destination in
-                Darwin.rename(source, destination)
+                Glibc.rename(source, destination)
             }
         }
         guard renameResult == 0 else { throw Self.currentPOSIXError() }
@@ -133,7 +132,7 @@ struct LocalTextFileAccessor: TextFileAccessing {
             guard let baseAddress = buffer.baseAddress else { return }
             var offset = 0
             while offset < buffer.count {
-                let result = Darwin.write(
+                let result = Glibc.write(
                     descriptor,
                     baseAddress.advanced(by: offset),
                     buffer.count - offset
@@ -242,16 +241,15 @@ extension KeychainAccessing {
     }
 
     /// Default for mocks that don't model accounts: fall back to the service-only lookup. The real
-    /// `SecurityKeychainAccessor` overrides this to pass `-a <account>`.
+    /// Secret Service accessor overrides this to include the account attribute.
     func readGenericPassword(service: String, account: String) throws -> String? {
         try readGenericPassword(service: service)
     }
 
     /// Whether an item exists for `service`, without reading its secret. `nil` means the probe
     /// itself failed (locked keychain, denied) — the caller picks its own safe side, which is not
-    /// the same for every caller. The default (for mocks) falls back to a read; the real
-    /// `SecurityKeychainAccessor` overrides this with an in-process attributes-only probe, safe for
-    /// the launch path — it can't trigger an unlock prompt and returns in microseconds.
+    /// the same for every caller. Secret Service has no equivalent cheap probe without a D-Bus client
+    /// library, so the production accessor intentionally uses this read-backed default too.
     func genericPasswordExists(service: String) -> Bool? {
         do {
             return try readGenericPassword(service: service) != nil
@@ -261,98 +259,10 @@ extension KeychainAccessing {
     }
 }
 
-struct SecurityKeychainAccessor: KeychainAccessing {
-    let processRunner: ProcessRunning
-
-    init(processRunner: ProcessRunning = SystemProcessRunner()) {
-        self.processRunner = processRunner
-    }
-
-    // `security find-generic-password` exits 44 (errSecItemNotFound) when no item matches — the
-    // legitimate "no credential stored" case. Any OTHER non-zero exit means a real failure (keychain
-    // locked or access denied, a cancelled unlock prompt) that must not be silently rendered as
-    // "not signed in".
-    private static let itemNotFoundExitCode: Int32 = 44
-
-    func readGenericPassword(service: String) throws -> String? {
-        try readPassword(["find-generic-password", "-s", service, "-w"], service: service)
-    }
-
-    /// Attributes-only existence probe used on the launch path: an in-process Security-framework
-    /// query (no subprocess, returns in microseconds) that never requests the secret and forbids
-    /// any UI, so it can neither trigger an unlock prompt nor stall launch. A failed probe (locked
-    /// keychain, denied) reports `nil` ("unknown"), never a definite answer, so callers can pick
-    /// their safe side.
-    func genericPasswordExists(service: String) -> Bool? {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-            kSecUseAuthenticationUI as String: kSecUseAuthenticationUIFail,
-        ]
-        switch SecItemCopyMatching(query as CFDictionary, nil) {
-        case errSecSuccess: return true
-        case errSecItemNotFound: return false
-        default: return nil
-        }
-    }
-
-    func readGenericPasswordForCurrentUser(service: String) throws -> String? {
-        try readPassword(["find-generic-password", "-a", currentUserAccount(), "-s", service, "-w"], service: service)
-    }
-
-    func readGenericPassword(service: String, account: String) throws -> String? {
-        try readPassword(["find-generic-password", "-a", account, "-s", service, "-w"], service: service)
-    }
-
-    private func readPassword(_ arguments: [String], service: String) throws -> String? {
-        let result = try processRunner.run(
-            executable: "/usr/bin/security",
-            arguments: arguments,
-            environment: [:],
-            timeout: 5
-        )
-        guard result.succeeded else {
-            if result.exitCode == Self.itemNotFoundExitCode { return nil }
-            // Log loudly here so a locked/denied keychain is diagnosable even though current callers
-            // `try?` this back to nil ("not signed in"). Surfacing a distinct user-facing "keychain
-            // locked" message needs the auth-load chains to propagate the throw (folded into H1).
-            AppLog.warn(.keychain, "read failed for service '\(service)' (exit \(result.exitCode))")
-            throw KeychainError.readFailed(result.stderr)
-        }
-        let value = result.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
-        return value.isEmpty ? nil : value
-    }
-
-    func writeGenericPassword(service: String, value: String) throws {
-        try writePassword(["add-generic-password", "-U", "-s", service, "-w", value])
-    }
-
-    func writeGenericPasswordForCurrentUser(service: String, value: String) throws {
-        try writePassword(["add-generic-password", "-U", "-a", currentUserAccount(), "-s", service, "-w", value])
-    }
-
-    private func writePassword(_ arguments: [String]) throws {
-        let result = try processRunner.run(
-            executable: "/usr/bin/security",
-            arguments: arguments,
-            environment: [:],
-            timeout: 5
-        )
-        if !result.succeeded {
-            throw KeychainError.writeFailed(result.stderr)
-        }
-    }
-
-    private func currentUserAccount() -> String {
-        ProcessInfo.processInfo.environment["USER"]?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
-        ?? NSUserName()
-    }
-}
-
 enum KeychainError: Error, LocalizedError {
     case writeFailed(String)
     case readFailed(String)
+    case secretToolUnavailable
 
     var errorDescription: String? {
         switch self {
@@ -360,6 +270,8 @@ enum KeychainError: Error, LocalizedError {
             return message.isEmpty ? "Keychain write failed." : message
         case .readFailed(let message):
             return message.isEmpty ? "Keychain read failed." : message
+        case .secretToolUnavailable:
+            return "`secret-tool` is unavailable. Install libsecret and run a Secret Service provider such as gnome-keyring."
         }
     }
 }

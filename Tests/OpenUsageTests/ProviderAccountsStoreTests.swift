@@ -25,7 +25,7 @@ final class ProviderAccountsStoreTests: XCTestCase {
         )
     }
 
-    func testFirstAccountOfAFamilyGetsTheBareID() {
+    func testFirstAccountOfAFamilyGetsTheBareID() async {
         let store = ProviderAccountsStore(defaults: makeScratchDefaults())
 
         let records = store.reconcile(with: [
@@ -39,7 +39,7 @@ final class ProviderAccountsStoreTests: XCTestCase {
         XCTAssertTrue(records[0].sources.contains(where: \.holdsDefaultSource))
     }
 
-    func testSwappedDefaultMintsAHashIDAndTakesTheBadge() {
+    func testSwappedDefaultMintsAHashIDAndTakesTheBadge() async {
         let store = ProviderAccountsStore(defaults: makeScratchDefaults())
         store.reconcile(with: [defaultHomeObservation(family: "claude", identityKey: "acct-a")])
 
@@ -54,7 +54,7 @@ final class ProviderAccountsStoreTests: XCTestCase {
         XCTAssertEqual(old?.sources.contains(where: \.holdsDefaultSource), false, "the badge is exclusive per family")
     }
 
-    func testUnobservedFamilyIsLeftUntouched() {
+    func testUnobservedFamilyIsLeftUntouched() async {
         let defaults = makeScratchDefaults()
         let store = ProviderAccountsStore(defaults: defaults)
         store.reconcile(with: [defaultHomeObservation(family: "codex", identityKey: "acct-c")])
@@ -66,7 +66,7 @@ final class ProviderAccountsStoreTests: XCTestCase {
         XCTAssertEqual(store.defaultBadgeHolder(family: "codex")?.identityKey, "acct-c")
     }
 
-    func testReconcileUpdatesLabelButKeepsItWhenObservationHasNone() {
+    func testReconcileUpdatesLabelButKeepsItWhenObservationHasNone() async {
         let store = ProviderAccountsStore(defaults: makeScratchDefaults())
         store.reconcile(with: [defaultHomeObservation(family: "claude", identityKey: "acct-a", label: "a@example.com")])
 
@@ -79,7 +79,7 @@ final class ProviderAccountsStoreTests: XCTestCase {
         XCTAssertEqual(records[0].label, "a@new.example.com")
     }
 
-    func testTombstonedRecordIsNeverResurrected() {
+    func testTombstonedRecordIsNeverResurrected() async {
         let defaults = makeScratchDefaults()
         let store = ProviderAccountsStore(defaults: defaults)
         store.reconcile(with: [defaultHomeObservation(family: "claude", identityKey: "acct-a", label: "old")])
@@ -98,7 +98,7 @@ final class ProviderAccountsStoreTests: XCTestCase {
         XCTAssertNil(reloaded.defaultBadgeHolder(family: "claude"), "a tombstoned record never answers the badge")
     }
 
-    func testRecordsPersistAcrossInstances() {
+    func testRecordsPersistAcrossInstances() async {
         let defaults = makeScratchDefaults()
         ProviderAccountsStore(defaults: defaults).reconcile(with: [
             defaultHomeObservation(family: "claude", identityKey: "acct-a", label: "a@example.com"),
@@ -112,14 +112,14 @@ final class ProviderAccountsStoreTests: XCTestCase {
         XCTAssertEqual(reloaded.defaultBadgeHolder(family: "codex")?.sources.first?.anchor, "/Users/dev/.codex")
     }
 
-    func testUndecodableRegistryStartsFresh() {
+    func testUndecodableRegistryStartsFresh() async {
         let defaults = makeScratchDefaults()
         defaults.set(Data("not json".utf8), forKey: ProviderAccountsStore.storageKey)
 
         XCTAssertTrue(ProviderAccountsStore(defaults: defaults).records.isEmpty)
     }
 
-    func testRenamePersistsAndAClearedNameFallsBackToTheDerivedOne() {
+    func testRenamePersistsAndAClearedNameFallsBackToTheDerivedOne() async {
         let defaults = makeScratchDefaults()
         let store = ProviderAccountsStore(defaults: defaults)
         store.reconcile(with: [defaultHomeObservation(family: "claude", identityKey: "acct-a", label: "a@example.com")])
@@ -137,7 +137,7 @@ final class ProviderAccountsStoreTests: XCTestCase {
         XCTAssertEqual(store.records.count, 1, "renaming an unknown card is a no-op")
     }
 
-    func testReconcileNeverTouchesACustomLabel() {
+    func testReconcileNeverTouchesACustomLabel() async {
         let store = ProviderAccountsStore(defaults: makeScratchDefaults())
         store.reconcile(with: [defaultHomeObservation(family: "claude", identityKey: "acct-a", label: "old")])
         store.rename(cardID: "claude", to: "Work")
@@ -150,7 +150,7 @@ final class ProviderAccountsStoreTests: XCTestCase {
         XCTAssertEqual(records[0].customLabel, "Work", "rescans update the label but never the rename")
     }
 
-    func testFamilyHelperSplitsCardIDs() {
+    func testFamilyHelperSplitsCardIDs() async {
         XCTAssertEqual(ProviderAccountID.family(of: "claude"), "claude")
         XCTAssertEqual(ProviderAccountID.family(of: "claude@ab12cd34"), "claude")
         XCTAssertEqual(ProviderAccountID.family(of: "cursor"), "cursor")

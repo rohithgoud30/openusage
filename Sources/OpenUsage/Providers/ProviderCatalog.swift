@@ -14,19 +14,15 @@ enum ProviderCatalog {
         claudeCards: [ClaudeAccountCard] = [],
         defaultClaudeExtraLogRoots: [URL] = []
     ) -> [ProviderRuntime] {
-        // Default provider order (see AGENTS.md "## Providers"): the three established providers first,
-        // then every other provider alphabetically by display name. Account cards slot in right after
-        // their family's default card.
+        // Supported providers lead, with account cards immediately after their family's default card.
+        // Unsupported Linux stubs follow alphabetically so the missing integrations remain visible
+        // without giving Cursor the privileged third slot reserved for a working provider.
         //
         // Every baked `Provider.displayName` here is the DERIVED default — renames live only in the
         // account registry and are resolved at render time (`ProviderAccountRecord.resolvedDisplayName`),
         // so a baked name can never be a stale copy of one.
         var runtimes: [ProviderRuntime] = []
         runtimes.append(ClaudeProvider(
-            // Once extra Claude cards exist, an unpinned Desktop fallback could borrow a login that
-            // belongs to one of them — fetching that account's usage onto the default card. Desktop
-            // returns as its own properly-pinned source kind in Phase 3.
-            authStore: ClaudeAuthStore(allowsDesktopFallback: claudeCards.isEmpty),
             logUsageScanner: ClaudeLogUsageScanner(additionalRoots: defaultClaudeExtraLogRoots)
         ))
         for card in claudeCards {
@@ -34,14 +30,15 @@ enum ProviderCatalog {
         }
         runtimes += [
             CodexProvider(),
-            CursorProvider(),
-            AntigravityProvider(),
-            CopilotProvider(defaults: defaults),
-            DevinProvider(),
             GrokProvider(),
             OpenCodeProvider(),
-            OpenRouterProvider(),
-            ZAIProvider()
+            UnsupportedAntigravityProvider(),
+            UnsupportedCopilotProvider(),
+            UnsupportedCursorProvider(),
+            UnsupportedDevinProvider(),
+            UnsupportedOpenRouterProvider(),
+            UnsupportedPiProvider(),
+            UnsupportedZAIProvider()
         ]
         return runtimes
     }

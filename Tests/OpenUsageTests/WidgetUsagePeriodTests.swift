@@ -9,13 +9,13 @@ import XCTest
 final class WidgetUsagePeriodTests: XCTestCase {
     private let provider = Provider(id: "codex", displayName: "Codex", icon: .providerMark("codex"))
 
-    func testSpendTilesAreUsagePeriods() {
+    func testSpendTilesAreUsagePeriods() async {
         let tiles = WidgetDescriptor.spendTiles(provider: provider)
         XCTAssertEqual(tiles.count, 3)
         XCTAssertTrue(tiles.allSatisfy { $0.sample.isUsagePeriod })
     }
 
-    func testValuesAndCombinedDefaultToNotUsagePeriod() {
+    func testValuesAndCombinedDefaultToNotUsagePeriod() async {
         // The exact shape the Codex balance rows use: `.values(...)` for Rate Limit Resets and
         // `.combined(...)` for Extra Usage credits, neither opting into a usage period.
         let resets = WidgetDescriptor.values(id: "codex.rateLimitResets", provider: provider,
@@ -26,7 +26,7 @@ final class WidgetUsagePeriodTests: XCTestCase {
         XCTAssertFalse(credits.sample.isUsagePeriod)
     }
 
-    func testCodexBalanceRowsAreNotUsagePeriods() {
+    func testCodexBalanceRowsAreNotUsagePeriods() async {
         let descriptors = CodexProvider().widgetDescriptors
         XCTAssertEqual(descriptors.first { $0.id == "codex.rateLimitResets" }?.sample.isUsagePeriod, false)
         XCTAssertEqual(descriptors.first { $0.id == "codex.credits" }?.sample.isUsagePeriod, false)
@@ -36,7 +36,7 @@ final class WidgetUsagePeriodTests: XCTestCase {
 
     /// A depleted balance (every value zero, not a usage period): `isZeroUsage` is still true, but the
     /// note gate `isZeroUsage && isUsagePeriod` is false, so no "No usage in this period" note shows.
-    func testZeroBalanceRowIsGatedOutOfTheNote() {
+    func testZeroBalanceRowIsGatedOutOfTheNote() async {
         var row = WidgetData(title: "Rate Limit Resets", icon: .providerMark("codex"), kind: .count, used: 0,
                              limit: nil, values: [MetricValue(number: 0, kind: .count)])
         row.isUsagePeriod = false
@@ -45,7 +45,7 @@ final class WidgetUsagePeriodTests: XCTestCase {
     }
 
     /// A zero spend day (every value zero, a usage period): both true, so the note shows.
-    func testZeroSpendPeriodKeepsTheNote() {
+    func testZeroSpendPeriodKeepsTheNote() async {
         var row = WidgetData(title: "Today", icon: .providerMark("codex"), kind: .dollars, used: 0, limit: nil,
                              values: [MetricValue(number: 0, kind: .dollars),
                                       MetricValue(number: 0, kind: .count)])
@@ -54,7 +54,7 @@ final class WidgetUsagePeriodTests: XCTestCase {
         XCTAssertTrue(row.isZeroUsage && row.isUsagePeriod)
     }
 
-    func testUnknownModelWarningTooltipSingularAndPlural() {
+    func testUnknownModelWarningTooltipSingularAndPlural() async {
         var single = WidgetData(title: "Today", icon: .providerMark("cursor"), kind: .dollars, used: 0, limit: nil,
                                 values: [MetricValue(number: 1.0, kind: .dollars)])
         single.unknownModels = ["GLM 5.2"]
@@ -66,7 +66,7 @@ final class WidgetUsagePeriodTests: XCTestCase {
         XCTAssertEqual(many.unknownModelTooltip, "Unknown models found\n- GLM 5.2\n- Some Other Model")
     }
 
-    func testNoUnknownModelsLeavesTriangleOff() {
+    func testNoUnknownModelsLeavesTriangleOff() async {
         var row = WidgetData(title: "Yesterday", icon: .providerMark("cursor"), kind: .dollars, used: 0, limit: nil,
                              values: [MetricValue(number: 1.0, kind: .dollars)])
         XCTAssertFalse(row.hasUnknownModels)
@@ -78,7 +78,7 @@ final class WidgetUsagePeriodTests: XCTestCase {
         XCTAssertNil(row.unknownModelTooltip)
     }
 
-    func testZeroSpendPeriodWithSourceNoteKeepsTheNoUsageTooltip() {
+    func testZeroSpendPeriodWithSourceNoteKeepsTheNoUsageTooltip() async {
         var row = WidgetData(title: "Last 30 Days", icon: .providerMark("cursor"), kind: .dollars, used: 0,
                              limit: nil,
                              values: [MetricValue(number: 0, kind: .dollars),

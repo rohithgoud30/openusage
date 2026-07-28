@@ -114,7 +114,7 @@ final class WidgetDataStoreTests: XCTestCase {
         XCTAssertEqual(store.headerNotice(for: provider.id), "Token expired. Run `claude` to log in again.")  // error wins
     }
 
-    func testRemainingProgressWithoutResetUsesPeriodDurationLabel() {
+    func testRemainingProgressWithoutResetUsesPeriodDurationLabel() async {
         let session = WidgetData(
             title: "Session",
             icon: .providerMark("claude"),
@@ -140,7 +140,7 @@ final class WidgetDataStoreTests: XCTestCase {
         XCTAssertEqual(weekly.boundedSubtitle, "Resets in 7d 0h")
     }
 
-    func testDollarLimitSubtitleIsNotAReset() {
+    func testDollarLimitSubtitleIsNotAReset() async {
         // A dollar limit subtitle is not a reset countdown; it renders as plain "$<limit> limit" text.
         let onDemand = WidgetData(
             title: "On-demand", icon: .providerMark("cursor"),
@@ -149,7 +149,7 @@ final class WidgetDataStoreTests: XCTestCase {
         XCTAssertEqual(onDemand.boundedSubtitle, "$100 limit")
     }
 
-    func testDonutFractionMatchesRoundedHeadline() {
+    func testDonutFractionMatchesRoundedHeadline() async {
         // 0.39% used reads "0%", so the ring must be empty (no sliver), not 0.0039.
         let nearlyZero = WidgetData(
             title: "Total usage",
@@ -184,7 +184,7 @@ final class WidgetDataStoreTests: XCTestCase {
         XCTAssertEqual(nearlyFull.fraction, 1, accuracy: 0.0001)
     }
 
-    func testOnDemandDollarLimitAppendsLimitNoun() {
+    func testOnDemandDollarLimitAppendsLimitNoun() async {
         let onDemand = WidgetData(
             title: "On-Demand",
             icon: .providerMark("cursor"),
@@ -196,7 +196,7 @@ final class WidgetDataStoreTests: XCTestCase {
         XCTAssertEqual(onDemand.boundedSubtitle, "$100 limit")
     }
 
-    func testCreditsDollarLimitAppendsLimitNoun() {
+    func testCreditsDollarLimitAppendsLimitNoun() async {
         // Matches the original OpenUsage, which renders every bounded dollar metric's subtitle as
         // "$X limit" — never "total".
         let credits = WidgetData(
@@ -210,7 +210,7 @@ final class WidgetDataStoreTests: XCTestCase {
         XCTAssertEqual(credits.boundedSubtitle, "$20 limit")
     }
 
-    func testRequestsShowsBillingResetInsteadOfSuffix() {
+    func testRequestsShowsBillingResetInsteadOfSuffix() async {
         // The requests tile resets on the billing cycle, so it shows the cadence rather than "requests".
         let requests = WidgetData(
             title: "Requests",
@@ -219,7 +219,7 @@ final class WidgetDataStoreTests: XCTestCase {
             used: 0,
             limit: 500,
             countSuffix: "requests",
-            periodDurationMs: CursorUsageMapper.billingPeriodMs
+            periodDurationMs: 30 * 24 * 60 * 60 * 1_000
         )
         XCTAssertEqual(requests.boundedSubtitle, "Resets in 30d 0h")
     }
@@ -349,7 +349,7 @@ final class WidgetDataStoreTests: XCTestCase {
             title: "Requests",
             limit: 500,
             suffix: "requests",
-            periodDurationMs: CursorUsageMapper.billingPeriodMs
+            periodDurationMs: 30 * 24 * 60 * 60 * 1_000
         )
         let runtime = TestProviderRuntime(
             provider: provider,
@@ -456,7 +456,7 @@ final class WidgetDataStoreTests: XCTestCase {
         XCTAssertEqual(data.unboundedTooltip, "$1,234.56")      // hover still reveals the exact figure
     }
 
-    func testCreditValuesFloorAndClampBalance() {
+    func testCreditValuesFloorAndClampBalance() async {
         var data = WidgetData(title: "Extra Usage", icon: .providerMark("codex"), kind: .dollars, used: 0, limit: nil)
         data.values = CodexUsageMapper.creditValues(remaining: 820.9)
         XCTAssertEqual(data.unboundedDetail, "$32.80 · 820 credits")
@@ -465,7 +465,7 @@ final class WidgetDataStoreTests: XCTestCase {
         XCTAssertEqual(data.unboundedDetail, "$0.00 · 0 credits")
     }
 
-    func testCreditsRenderUpToOneDecimalPlace() {
+    func testCreditsRenderUpToOneDecimalPlace() async {
         let credits = WidgetData(
             title: "Extra Usage",
             icon: .providerMark("codex"),
@@ -554,9 +554,11 @@ final class WidgetDataStoreTests: XCTestCase {
     }
 
     func testCursorSpendValueTooltipUsesUsageHistorySourceNote() async {
-        let cursor = CursorProvider()
-        let provider = cursor.provider
-        let combined = cursor.widgetDescriptors.first { $0.id == "cursor.last30" }!
+        let provider = Provider(id: "cursor", displayName: "Cursor", icon: .providerMark("cursor"))
+        let combined = WidgetDescriptor.spendTiles(
+            provider: provider,
+            valueTooltipNote: WidgetData.cursorUsageHistoryNote
+        ).first { $0.id == "cursor.last30" }!
         let runtime = TestProviderRuntime(
             provider: provider,
             descriptors: [combined],

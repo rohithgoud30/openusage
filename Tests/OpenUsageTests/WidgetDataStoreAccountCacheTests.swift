@@ -46,7 +46,7 @@ final class WidgetDataStoreAccountCacheTests: XCTestCase {
     }
 
     /// A matching stamp keeps the entry: same account across launches, cache paints as always.
-    func testMatchingStampKeepsCachedEntryAtLaunch() {
+    func testMatchingStampKeepsCachedEntryAtLaunch() async {
         let defaults = makeUserDefaults("match")
         let cache = ProviderSnapshotCache(userDefaults: defaults, storageKey: "snapshots", ttl: 600, now: { Date() })
         cache.store(snapshot("claude", used: 40), producedByIdentityKey: "acct-A")
@@ -62,7 +62,7 @@ final class WidgetDataStoreAccountCacheTests: XCTestCase {
 
     /// A mismatched stamp drops ONLY that entry: the swapped card starts blank until its refresh,
     /// while the other family's card with a matching stamp keeps painting.
-    func testMismatchedStampDropsOnlyThatEntry() {
+    func testMismatchedStampDropsOnlyThatEntry() async {
         let defaults = makeUserDefaults("mismatch")
         let cache = ProviderSnapshotCache(userDefaults: defaults, storageKey: "snapshots", ttl: 600, now: { Date() })
         cache.store(snapshot("claude", used: 40), producedByIdentityKey: "acct-OLD")
@@ -80,7 +80,7 @@ final class WidgetDataStoreAccountCacheTests: XCTestCase {
 
     /// An unstamped entry on an account-aware card whose current identity IS known was written while
     /// the identity was unresolved — unattributable, so conservatively dropped.
-    func testNilStampWithKnownIdentityIsDropped() {
+    func testNilStampWithKnownIdentityIsDropped() async {
         let defaults = makeUserDefaults("nil-stamp")
         let cache = ProviderSnapshotCache(userDefaults: defaults, storageKey: "snapshots", ttl: 600, now: { Date() })
         cache.store(snapshot("codex", used: 40))
@@ -97,7 +97,7 @@ final class WidgetDataStoreAccountCacheTests: XCTestCase {
     /// A card whose CURRENT identity is unresolved (logged out, keyring-mode Codex) can't verify a
     /// stamp either way — it keeps its cache, exactly as before the guard existed. Dropping here
     /// would blank the card at every launch for users whose identity never resolves.
-    func testUnresolvedCurrentIdentityKeepsEntry() {
+    func testUnresolvedCurrentIdentityKeepsEntry() async {
         let defaults = makeUserDefaults("no-identity")
         let cache = ProviderSnapshotCache(userDefaults: defaults, storageKey: "snapshots", ttl: 600, now: { Date() })
         cache.store(snapshot("claude", used: 40), producedByIdentityKey: "acct-A")
@@ -115,7 +115,7 @@ final class WidgetDataStoreAccountCacheTests: XCTestCase {
 
     /// Non-account providers are untouched by the guard: their entries load with or without a stamp
     /// (they never carry one in production, but even a stray stamp must not gate them).
-    func testNonAccountProviderLoadsRegardlessOfStamp() {
+    func testNonAccountProviderLoadsRegardlessOfStamp() async {
         let defaults = makeUserDefaults("non-account")
         let cache = ProviderSnapshotCache(userDefaults: defaults, storageKey: "snapshots", ttl: 600, now: { Date() })
         cache.store(snapshot("cursor", used: 40))
@@ -162,7 +162,7 @@ final class WidgetDataStoreAccountCacheTests: XCTestCase {
 
     /// The single predicate every read path shares (`hasStaleAccountStamp`): true only when an entry
     /// exists, the current identity is known, and the stamp fails to name it.
-    func testHasStaleAccountStampSemantics() {
+    func testHasStaleAccountStampSemantics() async {
         let defaults = makeUserDefaults("predicate")
         let cache = ProviderSnapshotCache(userDefaults: defaults, storageKey: "snapshots", ttl: 600, now: { Date() })
 
@@ -179,7 +179,7 @@ final class WidgetDataStoreAccountCacheTests: XCTestCase {
 
     /// A refresh writes the card's launch-resolved identity as the stamp, and a nil identity CLEARS
     /// any prior stamp — leaving the old account's stamp would falsely bless the new snapshot.
-    func testStoreStampsAndClearsProducerIdentity() {
+    func testStoreStampsAndClearsProducerIdentity() async {
         let defaults = makeUserDefaults("stamp-write")
         let cache = ProviderSnapshotCache(userDefaults: defaults, storageKey: "snapshots", ttl: 600, now: { Date() })
 

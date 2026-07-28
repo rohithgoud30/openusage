@@ -61,7 +61,7 @@ final class FirstRunSeederTests: XCTestCase {
         XCTAssertFalse(onboarding.isCustomizeHintPending, "existing installs never see the hint card")
     }
 
-    func testAlreadySeededStoreIsNotReseeded() {
+    func testAlreadySeededStoreIsNotReseeded() async {
         // An unbundled `swift run` reports fresh on every launch; the enabled-list guard keeps a
         // second pass from overwriting the user's choices.
         let defaults = makeDefaults("idempotent")
@@ -161,7 +161,7 @@ final class FirstRunSeederTests: XCTestCase {
 
     // MARK: - OnboardingStore persistence
 
-    func testCustomizeHintFlagPersistsAcrossInstances() {
+    func testCustomizeHintFlagPersistsAcrossInstances() async {
         let defaults = makeDefaults("hint-persist")
         let store = OnboardingStore(defaults: defaults)
         XCTAssertFalse(store.isCustomizeHintPending)

@@ -1,5 +1,4 @@
 import Foundation
-import os
 
 /// Resolves the log file URL and owns a serial, lock-guarded `FileHandle` appender with single-archive
 /// rotation. `@unchecked Sendable` because all mutable state is guarded by an internal `NSLock`, so it
@@ -10,13 +9,11 @@ import os
 /// current file becomes `OpenUsage.1.log` and a fresh `OpenUsage.log` opens — bounding disk to ~20 MB
 /// while keeping one archive of recent history for user-submitted reports (a deliberate, minor
 /// improvement over Tauri's KeepOne, which discards all history). On launch an already-oversize file is
-/// rotated once before the first write. If opening/rotating fails the sink fails loudly to `os.Logger`
+/// rotated once before the first write. If opening/rotating fails the sink fails loudly to stderr
 /// at error and disables itself for the session — never crashes, never silently spins.
 final class LogFile: @unchecked Sendable {
     /// The shared production sink. Other code logs through `AppLog`, which writes here. Resolves
-    /// `~/Library/Logs/OpenUsage/OpenUsage.log` via `FileManager`, never hardcoded from `$HOME`; the
-    /// `Logs/OpenUsage` subfolder is a literal (not bundle-id-keyed), so the dev and release builds
-    /// agree on the same file — acceptable since they are separate builds.
+    /// `$XDG_STATE_HOME/openusage/OpenUsage.log`, using the XDG default when that variable is absent.
     static let shared = LogFile(directory: defaultDirectory(), fileName: "OpenUsage.log")
 
     /// The advertised log path (logged at startup, copied/revealed from Settings). Derived from the
@@ -31,8 +28,6 @@ final class LogFile: @unchecked Sendable {
     private let archiveURL: URL
     private let directory: URL
     private let maxBytes: Int
-    private let fallbackLogger = Logger(subsystem: "OpenUsage", category: "logfile")
-
     private let lock = NSLock()
     private var handle: FileHandle?
     private var size = 0
@@ -54,12 +49,7 @@ final class LogFile: @unchecked Sendable {
     }
 
     static func defaultDirectory() -> URL {
-        // `.first` with a fallback rather than `[0]`: the lookup effectively always resolves on stock
-        // macOS, but a force-index would crash the app at launch (this runs during `bootstrap()`) if it
-        // ever returned empty in an unusual container. A non-ideal-but-valid directory keeps the app alive.
-        let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first
-            ?? FileManager.default.temporaryDirectory
-        return library.appendingPathComponent("Logs/OpenUsage", isDirectory: true)
+        XDGPaths.stateHome
     }
 
     /// Create the directory and file, seed the in-memory size from disk, and perform the launch-time
@@ -117,7 +107,7 @@ final class LogFile: @unchecked Sendable {
     private func openLocked() throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         if !FileManager.default.fileExists(atPath: fileURL.path) {
-            FileManager.default.createFile(atPath: fileURL.path, contents: nil)
+            _ = FileManager.default.createFile(atPath: fileURL.path, contents: nil)
         }
         let handle = try FileHandle(forWritingTo: fileURL)
         let attributes = try? FileManager.default.attributesOfItem(atPath: fileURL.path)
@@ -140,13 +130,13 @@ final class LogFile: @unchecked Sendable {
         if FileManager.default.fileExists(atPath: fileURL.path) {
             try FileManager.default.moveItem(at: fileURL, to: archiveURL)
         }
-        FileManager.default.createFile(atPath: fileURL.path, contents: nil)
+        _ = FileManager.default.createFile(atPath: fileURL.path, contents: nil)
         handle = try FileHandle(forWritingTo: fileURL)
         size = 0
     }
 
     private func failLocked(_ message: String) {
-        fallbackLogger.error("File log sink disabled: \(message, privacy: .public)")
+        FileHandle.standardError.write(Data("File log sink disabled: \(message)\n".utf8))
         try? handle?.close()
         handle = nil
         disabled = true

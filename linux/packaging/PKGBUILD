@@ -1,0 +1,41 @@
+pkgname=openusage
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="AI provider usage CLI and GTK tray application"
+arch=('x86_64')
+url="https://github.com/rohit-kumbhar/openusage"
+license=('MIT')
+depends=('gtk4' 'libadwaita' 'dbus')
+makedepends=('rust' 'pkgconf')
+source=()
+sha256sums=()
+
+_repo_root="$(cd "$startdir/../.." && pwd)"
+
+build() {
+  cd "$_repo_root/linux/tray"
+  CARGO_NET_OFFLINE=true cargo build --release
+
+  cd "$_repo_root"
+  if ! command -v swift >/dev/null 2>&1; then
+    error "Swift 6.2 is required to build the openusage CLI."
+    error "See docs/linux-port.md for the Linux and Arch toolchain instructions."
+    return 1
+  fi
+  swift build -c release
+}
+
+package() {
+  install -Dm755 \
+    "$_repo_root/.build/release/openusage" \
+    "$pkgdir/usr/bin/openusage"
+  install -Dm755 \
+    "$_repo_root/linux/tray/target/release/openusage-tray" \
+    "$pkgdir/usr/bin/openusage-tray"
+  install -Dm644 \
+    "$_repo_root/linux/packaging/openusage-tray.desktop" \
+    "$pkgdir/usr/share/applications/openusage-tray.desktop"
+  install -Dm644 \
+    "$_repo_root/assets/AppIcon.icon/Assets/dashboard-3-line.svg" \
+    "$pkgdir/usr/share/icons/hicolor/scalable/apps/openusage-tray.svg"
+}

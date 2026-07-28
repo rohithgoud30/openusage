@@ -1,5 +1,5 @@
-import Darwin
 import Foundation
+import Glibc
 import OpenUsage
 
 @main

@@ -1,5 +1,4 @@
 import Foundation
-import os
 
 /// An immutable pricing snapshot: the supplement plus the two public catalogs, with the resolution
 /// order ported from ccusage. `ModelPricingStore` builds one; scanners and mappers use it
@@ -15,7 +14,7 @@ import os
 /// 6. models.dev exact — id-level gap-filler only. models.dev aggregates resellers under near-
 ///    identical bare ids (`glm-5-2` vs `glm-5.2`) with diverging rates, so fuzzy matching against
 ///    it risks wrong dollars; unknown slug variants stay unpriced (and visibly flagged) instead.
-final class ModelPricing: Sendable {
+final class ModelPricing: @unchecked Sendable {
     let supplement: PricingSupplement
     /// LiteLLM `model_prices_and_context_window.json` (bundled snapshot merged with fetched data).
     let primary: PricingCatalog
@@ -24,7 +23,8 @@ final class ModelPricing: Sendable {
 
     /// Resolution walks every catalog entry on a fuzzy miss, so memoize per model name. Shared
     /// across threads; a pricing snapshot is immutable so entries never invalidate.
-    private let memo = OSAllocatedUnfairLock<[String: ModelRates?]>(initialState: [:])
+    private let memoLock = NSLock()
+    private var memo: [String: ModelRates?] = [:]
 
     init(supplement: PricingSupplement, primary: PricingCatalog, secondary: PricingCatalog) {
         self.supplement = supplement
@@ -37,11 +37,16 @@ final class ModelPricing: Sendable {
     /// Rates for `model`, or nil when no source can price it (caller shows the unknown-model
     /// warning and counts tokens at $0).
     func resolve(model: String) -> ModelRates? {
-        if let cached = memo.withLock({ $0[model] }) {
+        memoLock.lock()
+        let cached = memo[model]
+        memoLock.unlock()
+        if let cached {
             return cached
         }
         let resolved = resolveUncached(model: model)
-        memo.withLock { $0[model] = resolved }
+        memoLock.lock()
+        memo[model] = resolved
+        memoLock.unlock()
         return resolved
     }
 

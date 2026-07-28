@@ -6,13 +6,13 @@ import XCTest
 /// when nothing is pinned.
 @MainActor
 final class MenuBarContentTests: XCTestCase {
-    func testEmptyWhenNoGroups() {
+    func testEmptyWhenNoGroups() async {
         let content = MenuBarContentBuilder.build(groups: [], data: { $0.sample })
         XCTAssertTrue(content.isEmpty)
         XCTAssertTrue(content.bars.isEmpty)
     }
 
-    func testTextGroupsPreserveOrderLabelsAndValues() {
+    func testTextGroupsPreserveOrderLabelsAndValues() async {
         let m1 = percent("a.m1", "Session", 97)
         let m2 = percent("a.m2", "Weekly", 12)
         let b1 = percent("b.m1", "Total", 50)
@@ -25,7 +25,7 @@ final class MenuBarContentTests: XCTestCase {
         XCTAssertEqual(content.groups[1].metrics.map(\.id), ["b.m1"])
     }
 
-    func testBarsIncludeBoundedMetricsAndDropUnbounded() {
+    func testBarsIncludeBoundedMetricsAndDropUnbounded() async {
         // A bounded dollar metric has a fill, so it belongs in Bars. An unbounded value (raw spend,
         // no limit) has no fill and is dropped.
         let content = MenuBarContentBuilder.build(
@@ -40,7 +40,7 @@ final class MenuBarContentTests: XCTestCase {
         XCTAssertEqual(content.bars.map(\.id), ["a.pct", "a.credits"])                          // Bars: bounded only
     }
 
-    func testBarsCappedToFourInOrder() {
+    func testBarsCappedToFourInOrder() async {
         let content = MenuBarContentBuilder.build(
             groups: [
                 group("a", percent("a.m1", "M1", 10), percent("a.m2", "M2", 20)),
@@ -54,7 +54,7 @@ final class MenuBarContentTests: XCTestCase {
         XCTAssertEqual(content.bars.map(\.id), ["a.m1", "a.m2", "b.m1", "b.m2"])
     }
 
-    func testNoDataMetricsDropFromStrip() {
+    func testNoDataMetricsDropFromStrip() async {
         // The strip is dynamic: a pinned metric without data vanishes instead of rendering "—", and
         // the surviving pin renders alone (full size). A provider whose pins all lack data
         // contributes no icon at all.
@@ -71,7 +71,7 @@ final class MenuBarContentTests: XCTestCase {
         XCTAssertEqual(content.bars.map(\.id), ["a.live"])
     }
 
-    func testAllPinsWithoutDataFallBackToAppIcon() {
+    func testAllPinsWithoutDataFallBackToAppIcon() async {
         let content = MenuBarContentBuilder.build(
             groups: [group("a", noDataPercent("a.nd", "ND"))],
             data: { $0.sample }
@@ -79,7 +79,7 @@ final class MenuBarContentTests: XCTestCase {
         XCTAssertTrue(content.isEmpty)
     }
 
-    func testAccessibilityTextSummarizesGroups() {
+    func testAccessibilityTextSummarizesGroups() async {
         let content = MenuBarContentBuilder.build(
             groups: [group("a", percent("a.m1", "Session", 41), percent("a.m2", "Weekly", 12))],
             data: { $0.sample }
@@ -87,7 +87,7 @@ final class MenuBarContentTests: XCTestCase {
         XCTAssertEqual(content.accessibilityText, "A Session 41%, Weekly 12%")
     }
 
-    func testAccessibilityTextUsesTheResolvedTitle() {
+    func testAccessibilityTextUsesTheResolvedTitle() async {
         // The VoiceOver summary is a human-facing name, so it goes through the caller's resolver
         // (the account registry) instead of the baked provider name.
         let content = MenuBarContentBuilder.build(
@@ -98,7 +98,7 @@ final class MenuBarContentTests: XCTestCase {
         XCTAssertEqual(content.accessibilityText, "Claude Team Session 41%")
     }
 
-    func testTrayLabelsShortenLongTimeWindows() {
+    func testTrayLabelsShortenLongTimeWindows() async {
         let content = MenuBarContentBuilder.build(
             groups: [group("a", percent("a.today", "Today", 5), percent("a.month", "Last 30 Days", 80))],
             data: { $0.sample }
@@ -106,7 +106,7 @@ final class MenuBarContentTests: XCTestCase {
         XCTAssertEqual(content.groups[0].metrics.map(\.label), ["T", "M"])
     }
 
-    func testBoundedTrayValuesStayUnitAware() {
+    func testBoundedTrayValuesStayUnitAware() async {
         // Percent meters still read as percentages, while bounded dollars/counts keep their natural
         // unit in the strip instead of collapsing to "used / limit" percentages.
         let usage = percent("a.usage", "Usage", 67)
@@ -118,7 +118,7 @@ final class MenuBarContentTests: XCTestCase {
         XCTAssertEqual(content.groups[0].metrics.map(\.value), ["67%", "$12K", "412", "$42"])
     }
 
-    func testUnboundedNumbersAreCompacted() {
+    func testUnboundedNumbersAreCompacted() async {
         // Standard compact notation for big numbers; values shown in full drop their decimals.
         let content = MenuBarContentBuilder.build(
             groups: [group("a",

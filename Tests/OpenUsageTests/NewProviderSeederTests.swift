@@ -56,7 +56,7 @@ final class NewProviderSeederTests: XCTestCase {
         XCTAssertEqual(grok.probeCount, 0)
     }
 
-    func testLegacyModeStoreIsUntouched() {
+    func testLegacyModeStoreIsUntouched() async {
         // Legacy disabled-list installs get new providers on by default already; the seeder must not
         // switch their mode or write anything.
         let enablement = ProviderEnablementStore(defaults: makeDefaults("legacy"))
@@ -70,7 +70,7 @@ final class NewProviderSeederTests: XCTestCase {
         XCTAssertTrue(enablement.knownIDs.isEmpty)
     }
 
-    func testEmptyKnownSetIsBaselinedWithoutProbing() {
+    func testEmptyKnownSetIsBaselinedWithoutProbing() async {
         // An enabled-list store with no known set (an unbundled `swift run` seeded before this
         // shipped): "new" can't be told apart from "user turned it off", so baseline and do nothing.
         let enablement = seededStore("baseline", enabled: ["claude"], known: [])

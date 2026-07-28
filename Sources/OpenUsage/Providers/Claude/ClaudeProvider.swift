@@ -1,4 +1,4 @@
-import CryptoKit
+import Crypto
 import Foundation
 
 @MainActor
@@ -42,7 +42,7 @@ final class ClaudeProvider: ProviderRuntime {
         usageClient: ClaudeUsageClient = ClaudeUsageClient(),
         logUsageScanner: ClaudeLogUsageScanner = ClaudeLogUsageScanner(),
         now: @escaping @Sendable () -> Date = Date.init,
-        pricing: @escaping @Sendable () async -> ModelPricing = { await ModelPricingStore.shared.current() }
+        pricing: @escaping @Sendable () async -> ModelPricing = { ModelPricingStore.shared.current() }
     ) {
         self.provider = provider
         self.authStore = authStore
@@ -80,79 +80,21 @@ final class ClaudeProvider: ProviderRuntime {
         if authStore.scope != .standard {
             return await loadOffMainActor { [authStore] in authStore.hasCredentialFootprint() }
         }
-        // Never trigger another app's Keychain prompt during first-run detection. Encrypted Desktop
-        // material still counts as a local login; the first manual refresh requests access if needed.
         let load = await loadOffMainActor { [authStore] in authStore.loadCredentialSet() }
-        if load.candidates.contains(where: \.hasUsableAccessToken) { return true }
-        return load.desktopStatus == .permissionRequired || load.desktopStatus == .stale
+        return load.candidates.contains(where: \.hasUsableAccessToken)
     }
 
     func refresh() async -> ProviderSnapshot {
-        await refresh(
-            credentialReloadsRemaining: 1,
-            forceDesktopFallback: false,
-            previousFallbackError: nil
-        )
+        await refresh(credentialReloadsRemaining: 1)
     }
 
     /// Claude Code can replace a login while a request is in flight. Reload once when that happens so
     /// the older account cannot reach the dashboard or cache; bound the retry for a changing source.
-    private func refresh(
-        credentialReloadsRemaining: Int,
-        forceDesktopFallback: Bool,
-        previousFallbackError: ClaudeAuthError?
-    ) async -> ProviderSnapshot {
-        let allowDesktopInteraction = ProviderRefreshContext.isManual
-        let credentialLoad = await loadOffMainActor { [authStore] in
-            authStore.loadCredentialSet(
-                allowDesktopInteraction: allowDesktopInteraction,
-                forceDesktopFallback: forceDesktopFallback
-            )
-        }
+    private func refresh(credentialReloadsRemaining: Int) async -> ProviderSnapshot {
+        let credentialLoad = await loadOffMainActor { [authStore] in authStore.loadCredentialSet() }
         let storedCandidates = credentialLoad.candidates
-        let candidates = storedCandidates.filter {
-            $0.hasUsableAccessToken && (!forceDesktopFallback || $0.source == .desktop)
-        }
-        if forceDesktopFallback {
-            switch credentialLoad.desktopStatus {
-            case .permissionRequired:
-                return ProviderSnapshot.error(provider: provider, error: ClaudeAuthError.desktopPermissionRequired)
-            case .stale, .invalid, .notFound:
-                if let previousFallbackError {
-                    return ProviderSnapshot.error(provider: provider, error: previousFallbackError)
-                }
-            case .notChecked, .available:
-                break
-            }
-        }
-        let hasLiveUsageCandidate = candidates.contains {
-            authStore.liveUsageAvailability($0) == .available
-        }
-        let desktopFallbackWarning: String? = if !hasLiveUsageCandidate {
-            switch credentialLoad.desktopStatus {
-            case .permissionRequired:
-                ClaudeAuthError.desktopPermissionRequired.localizedDescription
-            case .stale:
-                ClaudeAuthError.desktopTokenExpired.localizedDescription
-            case .invalid:
-                ClaudeAuthError.desktopCredentialsUnavailable.localizedDescription
-            case .notChecked, .notFound, .available:
-                nil
-            }
-        } else {
-            nil
-        }
+        let candidates = storedCandidates.filter(\.hasUsableAccessToken)
         guard !candidates.isEmpty else {
-            switch credentialLoad.desktopStatus {
-            case .permissionRequired:
-                return ProviderSnapshot.error(provider: provider, error: ClaudeAuthError.desktopPermissionRequired)
-            case .stale:
-                return ProviderSnapshot.error(provider: provider, error: ClaudeAuthError.desktopTokenExpired)
-            case .invalid:
-                return ProviderSnapshot.error(provider: provider, error: ClaudeAuthError.desktopCredentialsUnavailable)
-            case .notChecked, .notFound, .available:
-                break
-            }
             AppLog.info(LogTag.auth("claude"), "no access token, not logged in")
             return ProviderSnapshot.error(provider: provider, error: ClaudeAuthError.notLoggedIn)
         }
@@ -170,34 +112,16 @@ final class ClaudeProvider: ProviderRuntime {
         var lastFallbackError: ClaudeAuthError?
         var credentialGeneration = ClaudeCredentialGeneration(storedCandidates)
         for state in candidates {
-            // The environment token cannot read subscription usage. If a CLI login was rejected, try
-            // Desktop before this spend-only fallback can turn the refresh into a false success.
-            if !forceDesktopFallback,
-               lastFallbackError != nil,
-               credentialLoad.desktopStatus == .notChecked,
-               authStore.liveUsageAvailability(state) == .inferenceOnlyToken
-            {
-                return await refresh(
-                    credentialReloadsRemaining: credentialReloadsRemaining,
-                    forceDesktopFallback: true,
-                    previousFallbackError: lastFallbackError
-                )
-            }
             do {
                 let snapshot = try await probe(
                     state: state,
-                    credentialGeneration: &credentialGeneration,
-                    fallbackWarning: desktopFallbackWarning
+                    credentialGeneration: &credentialGeneration
                 )
                 AppLog.info(LogTag.plugin("claude"), "refresh end (\(Int(Date().timeIntervalSince(start) * 1000))ms)")
                 return snapshot
             } catch ClaudeAuthError.credentialsChanged where credentialReloadsRemaining > 0 {
                 AppLog.info(LogTag.auth("claude"), "credential source changed during refresh; reloading current login")
-                return await refresh(
-                    credentialReloadsRemaining: credentialReloadsRemaining - 1,
-                    forceDesktopFallback: forceDesktopFallback,
-                    previousFallbackError: previousFallbackError
-                )
+                return await refresh(credentialReloadsRemaining: credentialReloadsRemaining - 1)
             } catch let error as ClaudeAuthError where error.allowsAuthFallback {
                 AppLog.warn(LogTag.auth("claude"), "\(state.source.label) failed (\(error)); falling back to next source if any")
                 lastFallbackError = error
@@ -205,17 +129,6 @@ final class ClaudeProvider: ProviderRuntime {
             } catch {
                 return ProviderSnapshot.error(provider: provider, error: error)
             }
-        }
-        if !forceDesktopFallback,
-           lastFallbackError != nil,
-           credentialLoad.desktopStatus == .notChecked
-        {
-            AppLog.info(LogTag.auth("claude"), "stored Claude login failed; trying Claude Desktop")
-            return await refresh(
-                credentialReloadsRemaining: credentialReloadsRemaining,
-                forceDesktopFallback: true,
-                previousFallbackError: lastFallbackError
-            )
         }
         return ProviderSnapshot.error(
             provider: provider,
@@ -225,8 +138,7 @@ final class ClaudeProvider: ProviderRuntime {
 
     private func probe(
         state initialState: ClaudeCredentialState,
-        credentialGeneration: inout ClaudeCredentialGeneration,
-        fallbackWarning: String?
+        credentialGeneration: inout ClaudeCredentialGeneration
     ) async throws -> ProviderSnapshot {
         var state = initialState
         var mapped = ClaudeMappedUsage(
@@ -260,23 +172,13 @@ final class ClaudeProvider: ProviderRuntime {
             // to nag about — the spend tiles still load below.
             break
         }
-        if let fallbackWarning {
-            warning = fallbackWarning
-        }
-
-        // Local spend tiles, scanned natively from Claude Code's session logs and priced through the
-        // shared pricing store, merged with Claude usage that happened inside pi (attributed back here).
-        // Both scans run on their scanner actors, off the main actor.
+        // Local spend tiles, scanned from Claude Code's session logs and priced through the shared
+        // pricing store. The scan runs on its scanner actor, off the main actor.
         let pricing = await pricing()
         let nativeScan = await logUsageScanner.scan(now: now(), pricing: pricing)
-        let piScan = await PiUsageScanner.shared.scan(cardID: provider.id, now: now(), pricing: pricing)
         var usageHistory: ProviderUsageHistory?
-        // Cancellation can land between the native and pi scans. Treat the pair as one unit so a
-        // partial result cannot replace the last-good combined history in WidgetDataStore.
-        if !Task.isCancelled, let scan = DailyUsageAccumulator.merged([nativeScan, piScan]) {
-            let note = piScan == nil
-                ? "From your Claude usage history (estimated)"
-                : "From your Claude usage history and pi (estimated)"
+        if !Task.isCancelled, let scan = nativeScan {
+            let note = "From your Claude usage history (estimated)"
             usageHistory = ProviderUsageHistory(
                 series: scan.series,
                 modelUsage: scan.modelUsage,
@@ -335,9 +237,6 @@ final class ClaudeProvider: ProviderRuntime {
             token: working.oauth.accessToken ?? "",
             attempt: { try await self.usageClient.fetchUsage(accessToken: $0, config: self.authStore.oauthConfig()) },
             refreshAccessToken: {
-                if working.source == .desktop {
-                    throw ClaudeAuthError.desktopTokenExpired
-                }
                 guard let refreshToken = working.oauth.refreshToken, !refreshToken.isEmpty else {
                     throw ClaudeAuthError.tokenExpired
                 }
@@ -355,9 +254,8 @@ final class ClaudeProvider: ProviderRuntime {
             authExpired: ClaudeAuthError.tokenExpired
         )
 
-        let forceDesktopGeneration = working.source == .desktop
         let currentGeneration = await loadOffMainActor { [authStore] in
-            authStore.credentialGeneration(forceDesktopFallback: forceDesktopGeneration)
+            authStore.credentialGeneration()
         }
         guard currentGeneration == expectedGeneration else { throw ClaudeAuthError.credentialsChanged }
 

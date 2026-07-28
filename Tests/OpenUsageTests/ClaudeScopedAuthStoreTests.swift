@@ -2,7 +2,7 @@ import XCTest
 @testable import OpenUsage
 
 /// The `.configDir` credential scope: an extra account card may only ever see its own login —
-/// its own credentials file and its own computed keychain item, with no Desktop, environment-token,
+/// its own credentials file and its own computed keychain item, with no environment-token
 /// or default-service fallback.
 final class ClaudeScopedAuthStoreTests: XCTestCase {
     private let scope = ClaudeCredentialScope.configDir(
@@ -28,7 +28,6 @@ final class ClaudeScopedAuthStoreTests: XCTestCase {
         XCTAssertEqual(store.keychainServiceCandidates(), [scopedService], "never the bare default service")
         let load = store.loadCredentialSet()
         XCTAssertEqual(load.candidates.map(\.oauth.accessToken), ["work-at"])
-        XCTAssertEqual(load.desktopStatus, .notChecked, "a config-dir card never consults Desktop")
     }
 
     func testScopedStoreNeverInheritsTheAmbientEnvironmentToken() {
@@ -73,20 +72,5 @@ final class ClaudeScopedAuthStoreTests: XCTestCase {
             scope: scope
         )
         XCTAssertFalse(bare.hasCredentialFootprint())
-    }
-
-    func testStandardStoreDropsDesktopFallbackWhileExtraCardsExist() {
-        // With no CLI login and Desktop disallowed (extra Claude cards exist), the load reports
-        // `.notFound` instead of consulting Desktop — the caller keeps the honest CLI error.
-        let store = ClaudeAuthStore(
-            environment: FakeEnvironment([:]),
-            files: FakeFiles([:]),
-            keychain: ServiceKeychain(),
-            allowsDesktopFallback: false
-        )
-
-        let load = store.loadCredentialSet(forceDesktopFallback: true)
-        XCTAssertEqual(load.desktopStatus, .notFound)
-        XCTAssertTrue(load.candidates.isEmpty)
     }
 }

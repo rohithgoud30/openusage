@@ -1,5 +1,4 @@
 import Observation
-import os
 import XCTest
 @testable import OpenUsage
 
@@ -204,16 +203,16 @@ final class StaleWhileRevalidateTests: XCTestCase {
 
         // Lock-boxed because `onChange` is `@Sendable`; it fires synchronously during the write
         // (if any), so reading it after the pass is deterministic.
-        let snapshotsInvalidated = OSAllocatedUnfairLock(initialState: false)
+        let snapshotsInvalidated = LockedStaleFlag()
         withObservationTracking {
             _ = store.snapshots
         } onChange: {
-            snapshotsInvalidated.withLock { $0 = true }
+            snapshotsInvalidated.set()
         }
 
         await store.refreshAll()
 
-        XCTAssertFalse(snapshotsInvalidated.withLock { $0 })
+        XCTAssertFalse(snapshotsInvalidated.value)
         XCTAssertEqual(runtime.refreshCount, 0)
         XCTAssertEqual(store.data(for: descriptor).used, 40)
     }
@@ -372,7 +371,7 @@ final class StaleWhileRevalidateTests: XCTestCase {
         )
     }
 
-    func testCorruptCacheBlobRecoversToEmptyInsteadOfDroppingSilently() {
+    func testCorruptCacheBlobRecoversToEmptyInsteadOfDroppingSilently() async {
         // A non-decodable blob under the cache key (post-upgrade schema drift, a half-written
         // write, a manual `defaults` edit) must recover to an empty cache rather than crash — and,
         // per the loud-fail rule, leave a warn. Previously `try?` dropped ALL providers' snapshots
@@ -392,6 +391,13 @@ final class StaleWhileRevalidateTests: XCTestCase {
         defaults.removePersistentDomain(forName: suiteName)
         return defaults
     }
+}
+
+private final class LockedStaleFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored = false
+    var value: Bool { lock.lock(); defer { lock.unlock() }; return stored }
+    func set() { lock.lock(); stored = true; lock.unlock() }
 }
 
 /// Test runtime whose snapshot can be swapped between refresh passes.

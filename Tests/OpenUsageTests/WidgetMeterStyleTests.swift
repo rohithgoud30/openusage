@@ -109,7 +109,7 @@ final class WidgetMeterStyleTests: XCTestCase {
         XCTAssertEqual(store.data(for: descriptor).valueText, "80%")
     }
 
-    func testFallbackSampleShowsNoDataRegardlessOfMode() {
+    func testFallbackSampleShowsNoDataRegardlessOfMode() async {
         // No refresh => `data(for:)` returns the descriptor template flagged `hasData == false`. The row
         // and menu bar must show the no-data marker, never the template's placeholder
         // number — and flipping the global meter style can't resurrect a value that isn't there.
@@ -175,12 +175,12 @@ final class WidgetMeterStyleTests: XCTestCase {
         XCTAssertEqual(used.displayedValue, remaining.displayedValue)
     }
 
-    func testMeterStyleDefaultsToRemainingWithEmptySuite() {
+    func testMeterStyleDefaultsToRemainingWithEmptySuite() async {
         let store = makeEmptyStore(makeUserDefaults("default"))
         XCTAssertEqual(store.meterStyle, .remaining)
     }
 
-    func testMeterStylePersistsAcrossStoreInstances() {
+    func testMeterStylePersistsAcrossStoreInstances() async {
         let suiteName = "OpenUsageTests.MeterStyle.persist.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defaults.removePersistentDomain(forName: suiteName)

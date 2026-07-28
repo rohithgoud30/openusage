@@ -3,7 +3,7 @@ import XCTest
 
 @MainActor
 final class ModelUsageHoverTests: XCTestCase {
-    func testValuesLineCodableRoundTripsModelBreakdown() throws {
+    func testValuesLineCodableRoundTripsModelBreakdown() async throws {
         let breakdown = sampleBreakdown()
         let line = MetricLine.values(
             label: "Today",
@@ -17,7 +17,7 @@ final class ModelUsageHoverTests: XCTestCase {
         XCTAssertEqual(decoded, line)
     }
 
-    func testDataStoreResolvesModelBreakdownOntoSpendRow() {
+    func testDataStoreResolvesModelBreakdownOntoSpendRow() async {
         let provider = Provider(id: "claude", displayName: "Claude", icon: .providerMark("claude"))
         let descriptor = WidgetDescriptor.spendTiles(provider: provider).first { $0.id == "claude.today" }!
         let runtime = TestProviderRuntime(
@@ -52,7 +52,7 @@ final class ModelUsageHoverTests: XCTestCase {
         XCTAssertEqual(data.modelBreakdown?.sourceNote, "From test logs")
     }
 
-    func testDataStoreAllowsSingleModelBreakdown() {
+    func testDataStoreAllowsSingleModelBreakdown() async {
         let provider = Provider(id: "codex", displayName: "Codex", icon: .providerMark("codex"))
         let descriptor = WidgetDescriptor.spendTiles(provider: provider).first { $0.id == "codex.today" }!
         let runtime = TestProviderRuntime(
@@ -91,7 +91,7 @@ final class ModelUsageHoverTests: XCTestCase {
         XCTAssertEqual(data.modelBreakdown?.models.map(\.model), ["gpt-5.5"])
     }
 
-    func testWholePercentsAlwaysSumToOneHundred() {
+    func testWholePercentsAlwaysSumToOneHundred() async {
         // Independent rounding would print 33 / 33 / 33 = 99; the largest remainder takes the leftover point.
         XCTAssertEqual(ModelUsageDetail.wholePercents([1.0 / 3, 1.0 / 3, 1.0 / 3]), [34, 33, 33])
         // Independent rounding would print 62 + 34 + 5 = 101 (0.045 rounds up); flooring plus
@@ -105,7 +105,7 @@ final class ModelUsageHoverTests: XCTestCase {
         }
     }
 
-    func testSharesUseCostWhenEveryModelIsPriced() {
+    func testSharesUseCostWhenEveryModelIsPriced() async {
         let models = [
             ModelUsageEntry(model: "alpha", totalTokens: 10, costUSD: 3),
             ModelUsageEntry(model: "beta", totalTokens: 90, costUSD: 1)
@@ -114,7 +114,7 @@ final class ModelUsageHoverTests: XCTestCase {
         XCTAssertEqual(ModelUsageDetail.shares(for: models), [0.75, 0.25])
     }
 
-    func testSharesUseTokensForEveryModelWhenOneIsUnpriced() {
+    func testSharesUseTokensForEveryModelWhenOneIsUnpriced() async {
         let models = [
             ModelUsageEntry(model: "alpha", totalTokens: 25, costUSD: 9),
             ModelUsageEntry(model: "beta", totalTokens: 75, costUSD: nil)
@@ -123,7 +123,7 @@ final class ModelUsageHoverTests: XCTestCase {
         XCTAssertEqual(ModelUsageDetail.shares(for: models), [0.25, 0.75])
     }
 
-    func testSharesAreZeroWhenThereIsNoCostOrTokenTotal() {
+    func testSharesAreZeroWhenThereIsNoCostOrTokenTotal() async {
         let models = [
             ModelUsageEntry(model: "alpha", totalTokens: 0, costUSD: nil),
             ModelUsageEntry(model: "beta", totalTokens: 0, costUSD: nil)

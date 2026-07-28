@@ -1,5 +1,4 @@
 import Foundation
-import os
 
 /// Subsystem tags that prefix every log line, keeping lines grep-friendly (`[refresh]`, `[cache]`,
 /// `[plugin:claude]`, …). The raw value is the bracketed text and the `os.Logger` category.
@@ -28,16 +27,15 @@ enum LogTag: String, Sendable {
 ///   1. drops the line immediately if its severity is below the current floor — before the message is
 ///      even built (so the `@autoclosure` truly defers) and before any redaction runs,
 ///   2. otherwise runs the message through `LogRedaction.redactLogMessage` as a lightweight last line
-///      of defense, then fans out to a per-category `os.Logger` and a grep-friendly `LogFile` line
+///      of defense, then fans out to stderr and a grep-friendly `LogFile` line
 ///      (`ISO8601 [LEVEL] [tag] msg`).
 ///
 /// `redactLogMessage` is URL/body-unaware (matching the Tauri `redact_log_message`): any call site that
 /// logs a URL or response body MUST pre-redact it via `LogRedaction.redactURL` / `bodyPreview`.
 ///
-/// `os.Logger` has no runtime level gate of its own, so the floor is enforced here for both sinks.
 /// Errors (severity 0) always clear any floor, so they are never suppressed. Raising the level to
-/// Debug in Settings is what surfaces debug lines in both the file and `log stream` (see
-/// `docs/debugging.md`) — matching #604's "Debug only when the user opts in".
+/// Debug in Settings is what surfaces debug lines in both the file and stderr — matching #604's
+/// "Debug only when the user opts in".
 ///
 /// The level is cached (not re-read from `UserDefaults` on every call, which would be wasteful on the
 /// hot `[http]`/`[cache]` paths) and refreshed by `reloadLevel()` from the Settings `.onChange` and at
@@ -59,26 +57,14 @@ enum AppLog {
             }
         }
 
-        var osType: OSLogType {
-            switch self {
-            case .error: .error
-            case .warn: .default
-            case .info: .info
-            case .debug: .debug
-            }
-        }
     }
 
     /// Cached level floor (severity ordinal), guarded by a lock so any isolation can read it cheaply.
     private static let levelLock = NSLock()
     private nonisolated(unsafe) static var cachedSeverity = LogLevelSetting.fallback.severity
 
-    /// Per-category `os.Logger` cache, guarded by its own lock.
-    private static let loggerLock = NSLock()
-    private nonisolated(unsafe) static var loggers: [String: Logger] = [:]
-
     /// The file sink. Injectable so tests can point it at a temp directory and assert what the level
-    /// gate actually writes; production uses the shared `~/Library/Logs/OpenUsage/OpenUsage.log` appender.
+    /// gate actually writes; production uses the shared `$XDG_STATE_HOME/openusage/OpenUsage.log` appender.
     nonisolated(unsafe) static var sink: LogFile = .shared
 
     // MARK: - Lifecycle
@@ -91,7 +77,10 @@ enum AppLog {
         let level = LogLevelSetting.current
         // Abbreviate `$HOME` to `~` so the path survives `redactLogMessage` (which masks `/Users/...`)
         // and the startup line actually self-documents where the log lives.
-        let displayPath = (LogFile.url.path as NSString).abbreviatingWithTildeInPath
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let displayPath = LogFile.url.path.hasPrefix(home)
+            ? "~\(LogFile.url.path.dropFirst(home.count))"
+            : LogFile.url.path
         info(LogTag.config.rawValue,
              "OpenUsage v\(AppInfo.version) starting (level=\(level.rawValue), log=\(displayPath))")
     }
@@ -133,7 +122,7 @@ enum AppLog {
 
     private static func emit(_ level: Level, _ tag: String, _ message: () -> String) {
         // Gate first: a line below the floor builds no message, runs no redaction, hits no sink. The
-        // floor governs both os_log and the file, so the level picker is a single honest knob. Errors
+        // floor governs both stderr and the file, so the level picker is a single honest knob. Errors
         // (severity 0) clear any floor and are never suppressed.
         levelLock.lock()
         let floor = cachedSeverity
@@ -141,19 +130,9 @@ enum AppLog {
         guard level.rawValue <= floor else { return }
 
         let redacted = LogRedaction.redactLogMessage(message())
-
-        logger(for: tag).log(level: level.osType, "[\(tag, privacy: .public)] \(redacted, privacy: .public)")
-
         let timestamp = OpenUsageISO8601.string(from: Date())
-        sink.append("\(timestamp) [\(level.label)] [\(tag)] \(redacted)")
-    }
-
-    private static func logger(for tag: String) -> Logger {
-        loggerLock.lock()
-        defer { loggerLock.unlock() }
-        if let existing = loggers[tag] { return existing }
-        let logger = Logger(subsystem: "OpenUsage", category: tag)
-        loggers[tag] = logger
-        return logger
+        let line = "\(timestamp) [\(level.label)] [\(tag)] \(redacted)"
+        LinuxLogBackend.write(line)
+        sink.append(line)
     }
 }

@@ -76,7 +76,7 @@ enum SettingsMigrator {
     @discardableResult
     static func migrate(
         defaults: UserDefaults = .standard,
-        domainName: String = Bundle.main.bundleIdentifier ?? "",
+        domainName: String = AppInfo.defaultsSuiteName,
         current: Int = SettingsSchema.current,
         migrations: [SettingsMigration] = SettingsSchema.migrations
     ) -> Int {
@@ -128,7 +128,7 @@ enum SettingsMigrator {
     /// captured first. `FirstRunSeeder` keys off it to seed a fresh install's enabled providers.
     static func isFreshInstall(
         defaults: UserDefaults = .standard,
-        domainName: String = Bundle.main.bundleIdentifier ?? ""
+        domainName: String = AppInfo.defaultsSuiteName
     ) -> Bool {
         guard !domainName.isEmpty else { return true }
         return (defaults.persistentDomain(forName: domainName) ?? [:]).isEmpty

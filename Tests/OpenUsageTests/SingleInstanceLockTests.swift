@@ -3,7 +3,7 @@ import XCTest
 
 @MainActor
 final class SingleInstanceLockTests: XCTestCase {
-    func testSecondAcquisitionIsRejectedUntilTheFirstTokenIsReleased() throws {
+    func testSecondAcquisitionIsRejectedUntilTheFirstTokenIsReleased() async throws {
         let lockURL = makeLockURL()
         var token: SingleInstanceLock.Token?
 
@@ -24,23 +24,6 @@ final class SingleInstanceLockTests: XCTestCase {
         default:
             XCTFail("lock should be acquirable after the first token is released")
         }
-    }
-
-    func testLockRejectsDuplicateWhenRunningApplicationSnapshotMissesThePeer() throws {
-        let lockURL = makeLockURL()
-        var token: SingleInstanceLock.Token?
-
-        switch SingleInstanceLock.acquire(at: lockURL) {
-        case .acquired(let acquired):
-            token = acquired
-        default:
-            XCTFail("first acquisition should own the lock")
-        }
-
-        XCTAssertNotNil(token)
-        XCTAssertNil(SingleInstanceGuard.instanceToYieldTo(myPID: 101, runningPIDs: [101]))
-        assertAlreadyRunning(SingleInstanceLock.acquire(at: lockURL))
-        token = nil
     }
 
     private func makeLockURL() -> URL {

@@ -23,7 +23,9 @@ enum ProviderParse {
     /// Foundation type check is required to keep `true`/`false` from becoming `1`/`0`.
     static func number(_ value: Any?) -> Double? {
         if let number = value as? NSNumber {
-            guard CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+            // On swift-corelibs-foundation both JSON booleans and integer 0/1 bridge through `Bool`
+            // casts. Their Objective-C encodings remain distinct: booleans are `c`, integers are `i`.
+            guard String(cString: number.objCType) != "c" else { return nil }
             let doubleValue = number.doubleValue
             return doubleValue.isFinite ? doubleValue : nil
         }
