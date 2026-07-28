@@ -1,31 +1,36 @@
 // swift-tools-version: 6.2
 import PackageDescription
 
+// OpenUsage for Linux.
+//
+// This branch is Linux-only. The macOS menu-bar app (SwiftUI, AppKit, NSStatusItem, NSPanel, Sparkle,
+// PostHog, KeyboardShortcuts) has been removed rather than conditionally compiled, so there are no
+// platform `#if` branches in this manifest and no Apple-only dependencies in the graph.
+//
+// `Sources/OpenUsage` is the platform-neutral core — provider runtimes, auth-file parsing, API clients,
+// pricing, usage-log scanning, normalized models, snapshot serialization, and caching — plus
+// `Sources/OpenUsage/Platform`, which holds the Linux adapters (XDG base directories, Secret Service
+// credentials, XDG autostart, process/shell-environment discovery, and stderr/file logging).
+//
+// The desktop shell lives outside SwiftPM in `linux/tray` and talks to this package over the CLI's
+// stable JSON output. See `docs/linux-port.md` for prerequisites, build commands, and limitations.
+
 let package = Package(
     name: "OpenUsage",
-    platforms: [
-        .macOS(.v15)
-    ],
     products: [
-        .executable(name: "OpenUsage", targets: ["OpenUsageApp"]),
-        .executable(name: "openusage-cli", targets: ["OpenUsageCLI"])
+        .executable(name: "openusage", targets: ["OpenUsageCLI"]),
+        .library(name: "OpenUsage", targets: ["OpenUsage"])
     ],
     dependencies: [
-        // The de-facto standard recorder + global hotkey for Mac apps (System Settings-style field).
-        .package(url: "https://github.com/sindresorhus/KeyboardShortcuts", from: "3.0.1"),
-        // In-app auto-updates (appcast + EdDSA-signed downloads). 2.9.4 fixes the update window opening
-        // behind other apps for menu-bar (dockless) apps (sparkle-project/Sparkle#2889).
-        .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.9.4"),
-        // Anonymous, opt-out product analytics (official, MIT-licensed, first-party Swift SDK).
-        .package(url: "https://github.com/PostHog/posthog-ios.git", from: "3.62.0")
+        // CryptoKit does not exist on Linux. swift-crypto is Apple's API-compatible implementation,
+        // so the provider sources keep calling `SHA256.hash(data:)` unchanged.
+        .package(url: "https://github.com/apple/swift-crypto.git", from: "3.8.0")
     ],
     targets: [
         .target(
             name: "OpenUsage",
             dependencies: [
-                .product(name: "KeyboardShortcuts", package: "KeyboardShortcuts"),
-                .product(name: "Sparkle", package: "Sparkle"),
-                .product(name: "PostHog", package: "posthog-ios")
+                .product(name: "Crypto", package: "swift-crypto")
             ],
             path: "Sources/OpenUsage",
             resources: [
@@ -34,14 +39,6 @@ let package = Package(
                 .copy("Resources/pricing_litellm_snapshot.json"),
                 .copy("Resources/pricing_models_dev_snapshot.json")
             ],
-            swiftSettings: [
-                .swiftLanguageMode(.v6)
-            ]
-        ),
-        .executableTarget(
-            name: "OpenUsageApp",
-            dependencies: ["OpenUsage"],
-            path: "Sources/OpenUsageApp",
             swiftSettings: [
                 .swiftLanguageMode(.v6)
             ]
