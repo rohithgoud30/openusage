@@ -157,7 +157,7 @@ fn add_metric_rows(
 ) {
     let visible_row = libadwaita::SwitchRow::builder()
         .title(display_key(metric_id))
-        .subtitle("Visible in the dashboard")
+        .subtitle("Off tucks this behind the card's On Demand chevron instead of hiding it")
         .active(metric.visible)
         .build();
     let settings_for_visible = Arc::clone(&settings);

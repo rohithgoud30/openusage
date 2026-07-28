@@ -2,6 +2,7 @@ pub mod app;
 pub mod cli_args;
 pub mod datasource;
 pub mod model;
+pub mod pace;
 pub mod portal;
 pub mod rfc3339;
 pub mod settings;

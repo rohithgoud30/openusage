@@ -58,6 +58,31 @@ pub fn format_relative(target_epoch_secs: i64, now_epoch_secs: i64) -> String {
     }
 }
 
+pub fn format_reset_in(target_epoch_secs: i64, now_epoch_secs: i64) -> String {
+    let delta = target_epoch_secs.saturating_sub(now_epoch_secs);
+    if delta <= 0 {
+        return "Resets now".to_owned();
+    }
+    if delta < 60 {
+        return "Resets in <1m".to_owned();
+    }
+
+    let total_minutes = delta / 60;
+    let total_hours = total_minutes / 60;
+    let minutes = total_minutes % 60;
+    let days = total_hours / 24;
+    let hours = total_hours % 24;
+    if days > 0 {
+        format!("Resets in {days}d {hours}h")
+    } else if total_hours > 0 && minutes > 0 {
+        format!("Resets in {total_hours}h {minutes}m")
+    } else if total_hours > 0 {
+        format!("Resets in {total_hours}h")
+    } else {
+        format!("Resets in {minutes}m")
+    }
+}
+
 fn parse_digits(value: &str, start: usize, end: usize, field: &str) -> Result<u32> {
     let part = value
         .get(start..end)
@@ -95,7 +120,7 @@ fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{format_relative, parse_rfc3339_utc};
+    use super::{format_relative, format_reset_in, parse_rfc3339_utc};
 
     #[test]
     fn parses_fixture_timestamp() {
@@ -122,5 +147,24 @@ mod tests {
         assert_eq!(format_relative(10_059, 10_000), "resets in <1m");
         assert_eq!(format_relative(10_000, 10_000), "resets now");
         assert_eq!(format_relative(9_000, 10_000), "resets now");
+    }
+
+    #[test]
+    fn formats_dedicated_reset_labels_at_each_granularity() {
+        let now = 10_000;
+        assert_eq!(format_reset_in(now + 59, now), "Resets in <1m");
+        assert_eq!(format_reset_in(now + 12 * 60, now), "Resets in 12m");
+        assert_eq!(format_reset_in(now + 5 * 3_600, now), "Resets in 5h");
+        assert_eq!(
+            format_reset_in(now + 5 * 3_600 + 12 * 60, now),
+            "Resets in 5h 12m"
+        );
+        assert_eq!(
+            format_reset_in(now + 30 * 3_600 + 45 * 60, now),
+            "Resets in 1d 6h"
+        );
+        assert_eq!(format_reset_in(now + 24 * 3_600, now), "Resets in 1d 0h");
+        assert_eq!(format_reset_in(now, now), "Resets now");
+        assert_eq!(format_reset_in(now - 1, now), "Resets now");
     }
 }

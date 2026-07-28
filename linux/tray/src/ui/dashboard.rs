@@ -1,4 +1,7 @@
+use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::collections::HashMap;
+use std::rc::Rc;
 
 use gtk4::prelude::*;
 use libadwaita::prelude::*;
@@ -6,11 +9,12 @@ use libadwaita::prelude::*;
 use crate::model::{LimitsEnvelope, ProviderError, ProviderLimits};
 use crate::settings::TraySettings;
 
-use super::provider_card::build_provider_group;
+use super::provider_card::{build_provider_group, install_css, ExpansionState};
 
 pub struct Dashboard {
     window: libadwaita::ApplicationWindow,
     content: gtk4::Box,
+    expansion_state: ExpansionState,
 }
 
 impl Dashboard {
@@ -21,6 +25,7 @@ impl Dashboard {
             .default_width(520)
             .default_height(680)
             .build();
+        install_css(&gtk4::prelude::WidgetExt::display(&window));
         window.connect_close_request(|window| {
             window.set_visible(false);
             glib::Propagation::Stop
@@ -54,7 +59,11 @@ impl Dashboard {
         toolbar.set_content(Some(&scroller));
         window.set_content(Some(&toolbar));
 
-        let dashboard = Self { window, content };
+        let dashboard = Self {
+            window,
+            content,
+            expansion_state: Rc::new(RefCell::new(HashMap::new())),
+        };
         dashboard.render_loading();
         dashboard
     }
@@ -100,8 +109,12 @@ impl Dashboard {
 
         for (provider_id, provider) in ordered_providers(&envelope.providers) {
             if settings.provider_enabled(provider_id) {
-                self.content
-                    .append(&build_provider_group(provider_id, provider, settings));
+                self.content.append(&build_provider_group(
+                    provider_id,
+                    provider,
+                    settings,
+                    &self.expansion_state,
+                ));
             }
         }
 
