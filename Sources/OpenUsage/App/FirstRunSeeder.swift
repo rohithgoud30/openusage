@@ -6,14 +6,16 @@ import Foundation
 /// Two steps, both on the first launch only (existing installs keep their all-on legacy default and
 /// are never touched):
 /// 1. **Synchronously** switch `ProviderEnablementStore` into enabled-list mode with the established
-///    fallback set (Claude, Codex, Cursor), so the dashboard and menu bar never flash all providers.
+///    fallback set (Claude, Codex, Grok), so the dashboard never flashes all providers.
 /// 2. **Asynchronously** probe every provider's `hasLocalCredentials()` (local files/keychain only, no
 ///    network) and replace the fallback with exactly the detected set — unless nothing was detected
 ///    (keep the fallback) or the user already touched the toggles while the probe ran (their choice wins).
 @MainActor
 enum FirstRunSeeder {
-    /// The established providers (see AGENTS.md "## Providers"), shown when detection finds nothing.
-    static let fallbackProviderIDs: Set<String> = ["claude", "codex", "cursor"]
+    /// Shown when detection finds nothing. Every id here must be a provider that is supported on Linux
+    /// — seeding an unsupported one would enable a card that can only ever render its
+    /// "unsupported on Linux" error, which reads as a broken install rather than an empty one.
+    static let fallbackProviderIDs: Set<String> = ["claude", "codex", "grok"]
 
     /// Returns the detection task (for tests to await), or `nil` when no seeding happened. The
     /// `enabledIDs == nil` guard makes seeding idempotent: an already-seeded store (e.g. an unbundled

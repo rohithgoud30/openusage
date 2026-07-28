@@ -22,7 +22,7 @@ final class FirstRunSeederTests: XCTestCase {
         )
 
         // Before the probe finishes: the fallback set, synchronously — never a flash of all providers.
-        XCTAssertEqual(enablement.enabledIDs, ["claude", "codex", "cursor"])
+        XCTAssertEqual(enablement.enabledIDs, ["claude", "codex", "grok"])
         XCTAssertTrue(onboarding.isCustomizeHintPending)
         // Every provider shipping today is baselined as "seen", so `NewProviderSeeder` only ever
         // probes providers added in a later release.
@@ -43,7 +43,7 @@ final class FirstRunSeederTests: XCTestCase {
         )
         await task?.value
 
-        XCTAssertEqual(enablement.enabledIDs, ["claude", "codex", "cursor"])
+        XCTAssertEqual(enablement.enabledIDs, ["claude", "codex", "grok"])
     }
 
     func testExistingInstallIsNeverSeeded() async {
@@ -82,7 +82,7 @@ final class FirstRunSeederTests: XCTestCase {
         let enablement = ProviderEnablementStore(defaults: makeDefaults("toggle-wins"))
         let onboarding = OnboardingStore(defaults: makeDefaults("toggle-wins-onboarding"))
         let providers = [stub("claude", hasCredentials: true), stub("codex", hasCredentials: false),
-                         stub("cursor", hasCredentials: false), stub("devin", hasCredentials: true)]
+                         stub("grok", hasCredentials: false), stub("devin", hasCredentials: true)]
 
         let task = FirstRunSeeder.seedIfNeeded(
             isFreshInstall: true, providers: providers,
@@ -92,7 +92,7 @@ final class FirstRunSeederTests: XCTestCase {
         enablement.setEnabled(false, for: "codex")
         await task?.value
 
-        XCTAssertEqual(enablement.enabledIDs, ["claude", "cursor"])
+        XCTAssertEqual(enablement.enabledIDs, ["claude", "grok"])
     }
 
     // MARK: - Reset All reseed
@@ -112,7 +112,7 @@ final class FirstRunSeederTests: XCTestCase {
         let task = FirstRunSeeder.reseed(providers: providers, enablement: enablement)
 
         // Snaps to the fallback synchronously so the dashboard reflects the reset immediately.
-        XCTAssertEqual(enablement.enabledIDs, ["claude", "codex", "cursor"])
+        XCTAssertEqual(enablement.enabledIDs, ["claude", "codex", "grok"])
 
         await task.value
         XCTAssertEqual(enablement.enabledIDs, ["claude", "grok"])
@@ -126,20 +126,20 @@ final class FirstRunSeederTests: XCTestCase {
         let task = FirstRunSeeder.reseed(providers: providers, enablement: enablement)
         await task.value
 
-        XCTAssertEqual(enablement.enabledIDs, ["claude", "codex", "cursor"])
+        XCTAssertEqual(enablement.enabledIDs, ["claude", "codex", "grok"])
     }
 
     func testReseedUserToggleDuringDetectionWins() async {
         let enablement = ProviderEnablementStore(defaults: makeDefaults("reseed-toggle"))
         let providers = [stub("claude", hasCredentials: true), stub("codex", hasCredentials: false),
-                         stub("cursor", hasCredentials: false), stub("devin", hasCredentials: true)]
+                         stub("grok", hasCredentials: false), stub("devin", hasCredentials: true)]
 
         let task = FirstRunSeeder.reseed(providers: providers, enablement: enablement)
         // The user flips a toggle while the probe is still running: their arrangement must survive.
         enablement.setEnabled(false, for: "codex")
         await task.value
 
-        XCTAssertEqual(enablement.enabledIDs, ["claude", "cursor"])
+        XCTAssertEqual(enablement.enabledIDs, ["claude", "grok"])
     }
 
     // MARK: - Concurrent detection

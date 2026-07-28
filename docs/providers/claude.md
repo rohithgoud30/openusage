@@ -34,6 +34,11 @@ OpenUsage scans Claude Code JSONL under `projects/` in `~/.claude`,
 `$XDG_CONFIG_HOME/claude`, or directories listed by `$CLAUDE_CONFIG_DIR`. Persisted `claude -p` runs
 count; `--no-session-persistence` runs cannot because Claude Code writes no session log.
 
+The Claude desktop app's agent mode keeps a separate `.claude` directory per session under
+`~/.config/Claude/local-agent-mode-sessions/`. Those are scanned too, so agent-mode spend is not
+missed. A card scoped to one account skips this walk entirely, so another account's sessions can
+never be attributed to it.
+
 Explicit event cost wins when present; otherwise token buckets are estimated through the shared
 [model pricing](../pricing.md). Advisor usage is counted under the advisor model without counting its
 parent twice. Days use the machine's local time zone. Raw logs and conversation text never leave the
