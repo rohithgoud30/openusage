@@ -5,6 +5,7 @@ use ksni::{Handle, MenuItem, ToolTip, Tray, TrayService};
 
 use crate::model::{LimitResource, LimitsEnvelope, ResourceKind};
 use crate::settings::TraySettings;
+use crate::ui::tray_icon::{self, PinnedMetric};
 
 #[derive(Clone, Copy, Debug)]
 pub enum TrayAction {
@@ -17,14 +18,17 @@ pub enum TrayAction {
 pub struct OpenUsageTray {
     title: String,
     description: String,
+    icon_pixmaps: Vec<ksni::Icon>,
     actions: Sender<TrayAction>,
 }
 
 impl OpenUsageTray {
     pub fn start(actions: Sender<TrayAction>) -> Handle<Self> {
+        let icon_pixmaps = tray_icon::render(&[]);
         let service = TrayService::new(Self {
             title: "OpenUsage".to_owned(),
             description: "Usage data has not loaded yet".to_owned(),
+            icon_pixmaps,
             actions,
         });
         let handle = service.handle();
@@ -33,7 +37,8 @@ impl OpenUsageTray {
     }
 
     pub fn update_from(&mut self, envelope: &LimitsEnvelope, settings: &TraySettings) {
-        let lines = pinned_lines(envelope, settings);
+        let pinned = pinned_values(envelope, settings);
+        let lines = pinned_lines(&pinned);
         if let Some(first) = lines.first() {
             self.title = format!("OpenUsage · {first}");
             self.description = lines.join("\n");
@@ -41,6 +46,7 @@ impl OpenUsageTray {
             self.title = "OpenUsage".to_owned();
             self.description = "No metrics are pinned".to_owned();
         }
+        self.icon_pixmaps = tray_icon::render(&group_pinned_metrics(&pinned));
     }
 
     fn send(&self, action: TrayAction) {
@@ -63,13 +69,13 @@ impl Tray for OpenUsageTray {
         self.title.clone()
     }
 
-    fn icon_name(&self) -> String {
-        "openusage-tray".to_owned()
+    fn icon_pixmap(&self) -> Vec<ksni::Icon> {
+        self.icon_pixmaps.clone()
     }
 
     fn tool_tip(&self) -> ToolTip {
         ToolTip {
-            icon_name: "openusage-tray".to_owned(),
+            icon_pixmap: self.icon_pixmaps.clone(),
             title: self.title.clone(),
             description: self.description.clone(),
             ..ToolTip::default()
@@ -126,8 +132,16 @@ impl Tray for OpenUsageTray {
     }
 }
 
-fn pinned_lines(envelope: &LimitsEnvelope, settings: &TraySettings) -> Vec<String> {
-    let mut lines = Vec::new();
+#[derive(Debug, Eq, PartialEq)]
+struct PinnedValue {
+    provider_id: String,
+    provider_display_name: String,
+    metric_display_name: String,
+    value: String,
+}
+
+fn pinned_values(envelope: &LimitsEnvelope, settings: &TraySettings) -> Vec<PinnedValue> {
+    let mut values = Vec::new();
     for (provider_id, provider) in &envelope.providers {
         if !settings.provider_enabled(provider_id) {
             continue;
@@ -145,15 +159,46 @@ fn pinned_lines(envelope: &LimitsEnvelope, settings: &TraySettings) -> Vec<Strin
             let Some(value) = tray_value(resource) else {
                 continue;
             };
-            lines.push(format!(
-                "{} {}: {}",
-                provider.display_name,
-                display_key(metric_id),
-                value
-            ));
+            values.push(PinnedValue {
+                provider_id: provider_id.clone(),
+                provider_display_name: provider.display_name.clone(),
+                metric_display_name: display_key(metric_id),
+                value,
+            });
         }
     }
-    lines
+    values
+}
+
+fn pinned_lines(pinned: &[PinnedValue]) -> Vec<String> {
+    pinned
+        .iter()
+        .map(|metric| {
+            format!(
+                "{} {}: {}",
+                metric.provider_display_name, metric.metric_display_name, metric.value
+            )
+        })
+        .collect()
+}
+
+fn group_pinned_metrics(pinned: &[PinnedValue]) -> Vec<PinnedMetric> {
+    let mut groups: Vec<PinnedMetric> = Vec::new();
+    for metric in pinned {
+        if let Some(group) = groups
+            .last_mut()
+            .filter(|group| group.provider_id == metric.provider_id)
+        {
+            group.values.push(metric.value.clone());
+        } else {
+            groups.push(PinnedMetric {
+                provider_id: metric.provider_id.clone(),
+                provider_display_name: metric.provider_display_name.clone(),
+                values: vec![metric.value.clone()],
+            });
+        }
+    }
+    groups
 }
 
 fn tray_value(resource: &LimitResource) -> Option<String> {
@@ -208,4 +253,55 @@ pub(crate) fn display_key(key: &str) -> String {
         }
     }
     output
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::model::LimitsEnvelope;
+    use crate::settings::TraySettings;
+    use crate::ui::tray_icon::PinnedMetric;
+
+    use super::{group_pinned_metrics, pinned_values};
+
+    #[test]
+    fn extracts_and_groups_only_enabled_pinned_metrics_with_values() {
+        let envelope: LimitsEnvelope =
+            serde_json::from_str(include_str!("../tests/fixtures/limits.json"))
+                .unwrap_or_else(|error| panic!("fixture must parse: {error}"));
+        let mut settings = TraySettings::default();
+        settings.merge_envelope(&envelope);
+
+        for (provider_id, metric_id) in [
+            ("claude", "extraUsage"),
+            ("claude", "session"),
+            ("codex", "creditValue"),
+            ("opencode", "session"),
+        ] {
+            let metric = settings
+                .providers
+                .get_mut(provider_id)
+                .and_then(|provider| provider.metrics.get_mut(metric_id))
+                .unwrap_or_else(|| panic!("{provider_id}.{metric_id} must exist"));
+            metric.pinned = true;
+        }
+        if let Some(codex) = settings.providers.get_mut("codex") {
+            codex.enabled = false;
+        }
+
+        assert_eq!(
+            group_pinned_metrics(&pinned_values(&envelope, &settings)),
+            vec![
+                PinnedMetric {
+                    provider_id: "claude".to_owned(),
+                    provider_display_name: "Claude".to_owned(),
+                    values: vec!["$12.5".to_owned(), "42%".to_owned()],
+                },
+                PinnedMetric {
+                    provider_id: "opencode".to_owned(),
+                    provider_display_name: "OpenCode".to_owned(),
+                    values: vec!["$4.2".to_owned()],
+                },
+            ]
+        );
+    }
 }

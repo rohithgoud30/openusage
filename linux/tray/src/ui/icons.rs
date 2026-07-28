@@ -12,8 +12,8 @@ const OPENROUTER: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/openrouter.p
 const OPENUSAGE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/openusage.png"));
 const ZAI: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/zai.png"));
 
-pub fn provider_icon_texture(provider_id: &str) -> Option<gdk::Texture> {
-    let png = match provider_id {
+pub(crate) fn embedded_icon_png(provider_id: &str) -> Option<&'static [u8]> {
+    let png: &'static [u8] = match provider_id {
         "antigravity" => ANTIGRAVITY,
         "claude" => CLAUDE,
         "codex" => CODEX,
@@ -27,6 +27,11 @@ pub fn provider_icon_texture(provider_id: &str) -> Option<gdk::Texture> {
         "zai" => ZAI,
         _ => return None,
     };
+    Some(png)
+}
+
+pub fn provider_icon_texture(provider_id: &str) -> Option<gdk::Texture> {
+    let png = embedded_icon_png(provider_id)?;
     match gdk::Texture::from_bytes(&glib::Bytes::from_static(png)) {
         Ok(texture) => Some(texture),
         Err(error) => {
