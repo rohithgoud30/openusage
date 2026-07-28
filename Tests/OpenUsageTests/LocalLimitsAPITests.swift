@@ -114,6 +114,123 @@ final class LocalLimitsAPITests: XCTestCase {
         XCTAssertEqual(limitsSession["used"] as? Double, 73)
     }
 
+    func testLimitsEnvelopeCarriesScopedSpendPeriodsInProviderOrder() throws {
+        let codex = ProviderSnapshot(
+            providerID: "codex",
+            displayName: "Codex Team",
+            lines: [
+                .values(label: "Today", values: [
+                    MetricValue(number: 4, kind: .dollars, estimated: true),
+                    MetricValue(number: 200_000, kind: .count, label: "tokens")
+                ]),
+                .values(label: "Last 30 Days", values: [
+                    MetricValue(number: 12, kind: .dollars, estimated: true),
+                    MetricValue(number: 600_000, kind: .count, label: "tokens")
+                ])
+            ],
+            refreshedAt: fetchedAt
+        )
+        let claude = ProviderSnapshot(
+            providerID: "claude",
+            displayName: "Renamed Claude",
+            lines: [
+                .values(label: "Today", values: [
+                    MetricValue(number: 6, kind: .dollars),
+                    MetricValue(number: 300_000, kind: .count, label: "tokens")
+                ]),
+                .values(label: "Yesterday", values: [
+                    MetricValue(number: 2, kind: .dollars),
+                    MetricValue(number: 100_000, kind: .count, label: "tokens")
+                ])
+            ],
+            refreshedAt: fetchedAt
+        )
+        let state = LocalUsageAPI.State(
+            enabledOrderedIDs: ["codex", "claude"],
+            knownIDs: ["codex", "claude"],
+            snapshots: ["codex": codex, "claude": claude],
+            generatedAt: generatedAt
+        )
+
+        let root = try json(LocalUsageAPI.respond(method: "GET", path: "/v1/limits", state: state).body)
+        let spend = try XCTUnwrap(root["spend"] as? [String: Any])
+        let today = try XCTUnwrap(spend["today"] as? [String: Any])
+        let yesterday = try XCTUnwrap(spend["yesterday"] as? [String: Any])
+        let last30Days = try XCTUnwrap(spend["last30Days"] as? [String: Any])
+        let todayProviders = try XCTUnwrap(today["providers"] as? [[String: Any]])
+        let yesterdayProviders = try XCTUnwrap(yesterday["providers"] as? [[String: Any]])
+        let last30Providers = try XCTUnwrap(last30Days["providers"] as? [[String: Any]])
+
+        XCTAssertEqual(Set(spend.keys), Set(["today", "yesterday", "last30Days"]))
+        XCTAssertEqual(today["totalUSD"] as? Double, 10)
+        XCTAssertEqual(todayProviders.compactMap { $0["providerId"] as? String }, ["codex", "claude"])
+        XCTAssertEqual(todayProviders[0]["displayName"] as? String, "Codex Team")
+        XCTAssertEqual(todayProviders[0]["amountUSD"] as? Double, 4)
+        XCTAssertEqual(todayProviders[0]["tokens"] as? Double, 200_000)
+        XCTAssertEqual(todayProviders[0]["estimated"] as? Bool, true)
+        XCTAssertEqual(todayProviders[1]["displayName"] as? String, "Renamed Claude")
+        XCTAssertEqual(todayProviders[1]["estimated"] as? Bool, false)
+        XCTAssertEqual(yesterday["totalUSD"] as? Double, 2)
+        XCTAssertEqual(yesterdayProviders.compactMap { $0["providerId"] as? String }, ["claude"])
+        XCTAssertEqual(last30Days["totalUSD"] as? Double, 12)
+        XCTAssertEqual(last30Providers.compactMap { $0["providerId"] as? String }, ["codex"])
+    }
+
+    func testLimitsEnvelopeOmitsSpendWhenNoPeriodHasContributors() throws {
+        let snapshot = ProviderSnapshot(
+            providerID: "codex",
+            displayName: "Codex",
+            lines: [
+                .progress(label: "Session", used: 42, limit: 100, format: .percent),
+                .values(label: "Credits", values: [MetricValue(number: 12, kind: .dollars)])
+            ],
+            refreshedAt: fetchedAt
+        )
+        let state = LocalUsageAPI.State(
+            enabledOrderedIDs: ["codex"],
+            knownIDs: ["codex"],
+            snapshots: ["codex": snapshot],
+            generatedAt: generatedAt
+        )
+
+        let root = try json(LocalUsageAPI.respond(method: "GET", path: "/v1/limits", state: state).body)
+
+        XCTAssertNil(root["spend"])
+    }
+
+    func testSingleProviderLimitsRouteScopesSpendToRequestedProvider() throws {
+        func snapshot(id: String, displayName: String, dollars: Double) -> ProviderSnapshot {
+            ProviderSnapshot(
+                providerID: id,
+                displayName: displayName,
+                lines: [.values(label: "Today", values: [
+                    MetricValue(number: dollars, kind: .dollars),
+                    MetricValue(number: dollars * 1_000, kind: .count, label: "tokens")
+                ])],
+                refreshedAt: fetchedAt
+            )
+        }
+
+        let state = LocalUsageAPI.State(
+            enabledOrderedIDs: ["claude", "codex"],
+            knownIDs: ["claude", "codex"],
+            snapshots: [
+                "claude": snapshot(id: "claude", displayName: "Claude", dollars: 3),
+                "codex": snapshot(id: "codex", displayName: "Codex", dollars: 7)
+            ],
+            generatedAt: generatedAt
+        )
+
+        let root = try json(LocalUsageAPI.respond(method: "GET", path: "/v1/limits/claude", state: state).body)
+        let spend = try XCTUnwrap(root["spend"] as? [String: Any])
+        let today = try XCTUnwrap(spend["today"] as? [String: Any])
+        let providers = try XCTUnwrap(today["providers"] as? [[String: Any]])
+
+        XCTAssertEqual(Set(spend.keys), Set(["today"]))
+        XCTAssertEqual(today["totalUSD"] as? Double, 3)
+        XCTAssertEqual(providers.compactMap { $0["providerId"] as? String }, ["claude"])
+    }
+
     func testKnownProviderRouteUsesSameEnvelopeAndReportsMissingSnapshotAsEmpty() throws {
         var state = LocalUsageAPI.State(
             enabledOrderedIDs: [],

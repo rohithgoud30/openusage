@@ -58,6 +58,44 @@ also defines `503` for a busy transport.
       }
     }
   },
+  "spend": {
+    "today": {
+      "totalUSD": 9.1,
+      "providers": [
+        {
+          "providerId": "claude",
+          "displayName": "Claude",
+          "amountUSD": 9.1,
+          "tokens": 35800000,
+          "estimated": true
+        }
+      ]
+    },
+    "yesterday": {
+      "totalUSD": 3,
+      "providers": [
+        {
+          "providerId": "codex",
+          "displayName": "Codex",
+          "amountUSD": 3,
+          "tokens": 12000000,
+          "estimated": false
+        }
+      ]
+    },
+    "last30Days": {
+      "totalUSD": 210.5,
+      "providers": [
+        {
+          "providerId": "claude",
+          "displayName": "Claude",
+          "amountUSD": 210.5,
+          "tokens": 721000000,
+          "estimated": true
+        }
+      ]
+    }
+  },
   "errors": []
 }
 ```
@@ -71,6 +109,16 @@ failures appear in `errors` as
 `{"providerId":"…","displayName":"…","message":"…"}`. A last-good provider snapshot can remain
 available beside its error.
 
+### Spend
+
+The shipped CLI serves `spend` in the same `openusage.limits.v1` envelope. Its period keys are
+`today`, `yesterday`, and `last30Days`. Each period contains `totalUSD` and an ordered `providers`
+array with `providerId`, resolved `displayName`, `amountUSD`, `tokens`, and the always-present
+`estimated` flag.
+
+A provider appears only when it contributes dollars or tokens to that period. An empty period is
+omitted, and when all three periods are empty the top-level `spend` key is omitted.
+
 ### Public resources
 
 Only descriptor-backed scalars enter this contract:
@@ -82,8 +130,7 @@ Only descriptor-backed scalars enter this contract:
 | Grok | `weekly` |
 | OpenCode | `session`, `weekly`, `monthly` |
 
-Charts, colors, subtitles, layout, and historical spend periods stay out of
-`openusage.limits.v1`.
+Charts, colors, subtitles, and layout stay out of `openusage.limits.v1`.
 
 ## Legacy usage shape
 

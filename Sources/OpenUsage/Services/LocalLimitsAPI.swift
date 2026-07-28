@@ -30,8 +30,34 @@ enum LocalLimitsAPI {
             schema: schema,
             generatedAt: OpenUsageISO8601.string(from: state.generatedAt),
             providers: providers,
-            errors: errors
+            errors: errors,
+            spend: spend(providerIDs: providerIDs, snapshots: state.snapshots)
         ))
+    }
+
+    private static func spend(
+        providerIDs: [String],
+        snapshots: [String: ProviderSnapshot]
+    ) -> WireSpend? {
+        let providers = providerIDs.compactMap { providerID -> Provider? in
+            guard let snapshot = snapshots[providerID] else { return nil }
+            return Provider(
+                id: snapshot.providerID,
+                displayName: snapshot.displayName,
+                icon: .providerMark(snapshot.providerID)
+            )
+        }
+
+        let today = TotalSpendAggregator.total(for: .today, providers: providers, snapshots: snapshots)
+        let yesterday = TotalSpendAggregator.total(for: .yesterday, providers: providers, snapshots: snapshots)
+        let last30 = TotalSpendAggregator.total(for: .last30, providers: providers, snapshots: snapshots)
+        guard !today.isEmpty || !yesterday.isEmpty || !last30.isEmpty else { return nil }
+
+        return WireSpend(
+            today: today.isEmpty ? nil : WireSpendPeriod(total: today),
+            yesterday: yesterday.isEmpty ? nil : WireSpendPeriod(total: yesterday),
+            last30Days: last30.isEmpty ? nil : WireSpendPeriod(total: last30)
+        )
     }
 
     private static func encode(_ value: some Encodable) -> Data {
@@ -45,6 +71,47 @@ enum LocalLimitsAPI {
         let generatedAt: String
         let providers: [String: WireProvider]
         let errors: [WireError]
+        let spend: WireSpend?
+    }
+
+    private struct WireSpend: Encodable {
+        let today: WireSpendPeriod?
+        let yesterday: WireSpendPeriod?
+        let last30Days: WireSpendPeriod?
+    }
+
+    private struct WireSpendPeriod: Encodable {
+        let totalUSD: Double
+        let providers: [WireSpendProvider]
+
+        init(total: TotalSpend) {
+            totalUSD = total.totalUSD
+            providers = total.slices.map(WireSpendProvider.init)
+        }
+    }
+
+    private struct WireSpendProvider: Encodable {
+        let providerID: String
+        let displayName: String
+        let amountUSD: Double
+        let tokens: Double
+        let estimated: Bool
+
+        init(slice: TotalSpendSlice) {
+            providerID = slice.provider.id
+            displayName = slice.title
+            amountUSD = slice.amountUSD
+            tokens = slice.tokenCount
+            estimated = slice.estimated
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case providerID = "providerId"
+            case displayName
+            case amountUSD
+            case tokens
+            case estimated
+        }
     }
 
     private struct WireError: Encodable {
