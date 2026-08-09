@@ -22,8 +22,9 @@ its CLI, portal, or tray-host behavior.
 
 ## Levels
 
-The core supports Error, Warning, Info, and Debug. Info is the default. The Linux tray has no log-level
-control, so Debug is not exposed through its settings window.
+The core supports Error, Warning, Info, and Debug. Info is the default. The tray's
+**Settings → Advanced** group separately exposes **Log Level** with Error, Warn, Info, and Debug; a
+change is saved and passed to `logging::set_level` immediately.
 
 Unreadable local usage logs warn once until they recover and fail again. Provider refreshes taking at
 least ten seconds emit a Warning with their elapsed time.

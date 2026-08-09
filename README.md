@@ -24,9 +24,31 @@ Arch Linux needs the documented `~/.local/bin/swift-linux` wrapper because Arch 
 supported Swift platform. See [the prerequisite guide](docs/linux-port.md#prerequisites) for the
 complete distro-specific setup.
 
+## Install
+
+Download the release artifacts from
+[v0.1.0-linux](https://github.com/rohithgoud30/openusage/releases/tag/v0.1.0-linux).
+
+For the AppImage:
+
+```sh
+chmod +x OpenUsage-x86_64.AppImage
+./OpenUsage-x86_64.AppImage
+```
+
+For the Arch package:
+
+```sh
+sudo pacman -U openusage-0.1.0-1-x86_64.pkg.tar.zst
+```
+
+There is no auto-update. Reinstall a newer artifact to upgrade; see
+[Limitations](docs/linux-port.md#limitations-compared-with-macos) and
+[Releasing](docs/linux-port.md#releasing).
+
 ## Build From Source
 
-No published package repository is assumed. Build the CLI and tray from this checkout:
+As the source-only fallback, build the CLI and tray from this checkout:
 
 ```sh
 swift build -c release

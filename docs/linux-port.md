@@ -125,7 +125,7 @@ name is a fixed constant instead. OpenUsage flushes each preferences write synch
 CLI runs leave their shared snapshot cache and other settings on disk before exiting.
 
 Launch at login uses [XDG autostart](https://specifications.freedesktop.org/autostart-spec/latest/):
-enabling it writes `$XDG_CONFIG_HOME/autostart/openusage.desktop`.
+enabling it writes `$XDG_CONFIG_HOME/autostart/io.openusage.Tray.desktop`.
 
 ## Limitations compared with macOS
 
@@ -167,12 +167,44 @@ Both artifacts are built from `linux/packaging`:
 - **AppImage** — portable, bundles the GTK4 shell and the Swift CLI with the Swift runtime libraries.
 - **Arch package** — `PKGBUILD` installing the CLI, the shell, a `.desktop` entry, and icons.
 
+`linux/packaging/build-appimage.sh` writes
+`linux/packaging/OpenUsage-x86_64.AppImage`. It uses `appimagetool` from `PATH`; when none is present,
+set `APPIMAGETOOL` to an executable appimagetool binary. Because appimagetool is itself an AppImage,
+the script adds `--appimage-extract-and-run` to the packaging invocation when its `--version` probe
+fails, including on CI systems where FUSE is unavailable.
+
+The Arch build runs from `linux/packaging` and writes
+`openusage-0.1.0-1-x86_64.pkg.tar.zst` for the current `pkgver=0.1.0` and `pkgrel=1`.
+
+## Releasing
+
+This fork has no release CI. Build both artifacts locally with the existing packaging scripts, then
+publish them by hand with the GitHub CLI:
+
+```sh
+linux/packaging/build-appimage.sh
+(cd linux/packaging && makepkg -f)
+gh release create v0.1.0-linux \
+  linux/packaging/OpenUsage-x86_64.AppImage \
+  linux/packaging/openusage-0.1.0-1-x86_64.pkg.tar.zst \
+  --title "OpenUsage v0.1.0 for Linux" \
+  --notes "First Linux release."
+```
+
+The first published release is
+[v0.1.0-linux](https://github.com/rohithgoud30/openusage/releases/tag/v0.1.0-linux). Its assets are
+`OpenUsage-x86_64.AppImage` and `openusage-0.1.0-1-x86_64.pkg.tar.zst`.
+
 ## Continuous integration
 
-`.github/workflows/linux.yml` builds and tests the Swift core inside the `swift:6.2` image — the same
-toolchain used locally, so CI cannot drift from the developer's compiler and the build is proven on a
-clean machine rather than only against this host's library shims. It also smoke-tests that the CLI
-emits a valid `openusage.limits.v1` envelope with no credentials present, and formats, lints, builds,
-and tests the tray shell.
+`.github/workflows/linux.yml` runs on pushes to `main` and `linux-port`, pull requests, and manual
+`workflow_dispatch` runs. It has two jobs:
+
+- **Swift core (build + test)** runs in the `swift:6.2` container, prints the Swift version, builds
+  with tests, runs `swift test`, installs `jq`, builds the release CLI, and checks that a
+  no-credentials invocation emits `openusage.limits.v1` JSON with exit status 0 or 4.
+- **GTK4 tray shell** installs the GTK4, libadwaita, Secret Service, D-Bus, and pkg-config development
+  packages, installs stable Rust with rustfmt and clippy, then runs `cargo fmt --check`,
+  `cargo clippy --all-targets -- -D warnings`, `cargo build --release`, and `cargo test`.
 
 There is no release or publishing automation: this fork builds and tests only.

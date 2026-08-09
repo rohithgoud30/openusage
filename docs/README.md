@@ -5,8 +5,8 @@ These pages describe the Linux CLI, GTK tray shell, and shared Swift behavior.
 ## The application
 
 - [OpenUsage on Linux](linux-port.md) — prerequisites, builds, XDG paths, packaging, and limitations
-- [Dashboard](dashboard.md) — provider cards, metrics, errors, and tray access
-- [Settings](settings.md) — refresh, shortcut status, providers, visibility, and pins
+- [Dashboard](dashboard.md) — spend, provider cards, Customize, About, errors, and tray access
+- [Settings](settings.md) — appearance, refresh, notifications, shortcut status, providers, and logs
 - [Refreshing & caching](refreshing.md) — when data updates and what happens when a fetch fails
 - [Model pricing](pricing.md) — how local token usage becomes estimated spend
 - [Privacy & usage data](privacy.md) — local credentials, caches, and public pricing downloads

@@ -23,5 +23,6 @@ Each provider has an independent switch under [Settings](settings.md#providers-a
 off hides both its data card and its error card. The choice is stored in
 `$XDG_CONFIG_HOME/openusage/tray.toml`.
 
-Metric visibility and tray pins are also tray settings. They do not modify the Swift core's provider
-enablement or normalized snapshots.
+Metric visibility, explicit order, and tray pins live in the dashboard's
+[Customize window](dashboard.md#customize-window), not the Settings provider group. They are still
+stored in `tray.toml` and do not modify the Swift core's provider enablement or normalized snapshots.
