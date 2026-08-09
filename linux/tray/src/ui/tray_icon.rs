@@ -58,7 +58,10 @@ struct UnevenRoundedRect {
 
 fn bars_layout(side: f64, bar_count: usize) -> Vec<BarGeometry> {
     let n = bar_count;
-    let pad = (side * 0.08).round().max(1.0);
+    // macOS baked an 8% inset because NSStatusItem art floats in the menu bar; waybar tray icons
+    // ship edge-to-edge and are often capped small (icon-size), so a baked margin just shrinks the
+    // glyph relative to its neighbors. 1px keeps antialiasing off the canvas edge.
+    let pad = 1.0;
     let gap = (side * 0.03).round().max(1.0);
     let track_x = pad;
     let track_w = side - 2.0 * pad;
@@ -527,12 +530,12 @@ mod tests {
 
     #[test]
     fn lays_out_one_to_four_bars_in_a_24_pixel_square() {
-        let expected = [(1, 9.0, 3.0), (2, 9.0, 3.0), (3, 6.0, 2.0), (4, 4.0, 1.0)];
+        let expected = [(1, 10.0, 3.0), (2, 10.0, 3.0), (3, 6.0, 2.0), (4, 4.0, 1.0)];
 
         for (count, track_h, rx) in expected {
             let bars = bars_layout(24.0, count);
             assert_eq!(bars.len(), count);
-            assert!(bars.iter().all(|bar| bar.pad == 2.0 && bar.gap == 1.0));
+            assert!(bars.iter().all(|bar| bar.pad == 1.0 && bar.gap == 1.0));
             assert!(bars
                 .iter()
                 .all(|bar| bar.track_h == track_h && bar.rx == rx));
