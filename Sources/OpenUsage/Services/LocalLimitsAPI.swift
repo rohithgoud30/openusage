@@ -74,10 +74,27 @@ enum LocalLimitsAPI {
             // reader looking for a credential problem that does not exist. Say what actually broke.
             AppLog.error(.localAPI, "limits envelope encoding failed: \(error)")
             let message = "Could not encode the limits envelope: \(error.localizedDescription)"
-            let escaped = message.replacingOccurrences(of: "\\", with: "\\\\")
-                .replacingOccurrences(of: "\"", with: "\\\"")
+            let escaped = escapeJSONStringLiteral(message)
             return Data(#"{"errors":[{"message":"\#(escaped)","providerId":"openusage"}],"providers":{},"schema":"\#(schema)"}"#.utf8)
         }
+    }
+
+    static func escapeJSONStringLiteral(_ value: String) -> String {
+        var escaped = ""
+        escaped.reserveCapacity(value.utf8.count)
+        for scalar in value.unicodeScalars {
+            switch scalar.value {
+            case 0x5C:
+                escaped += "\\\\"
+            case 0x22:
+                escaped += "\\\""
+            case 0x00 ... 0x1F, 0x7F ... 0x9F:
+                escaped += String(format: "\\u%04X", scalar.value)
+            default:
+                escaped.unicodeScalars.append(scalar)
+            }
+        }
+        return escaped
     }
 
     private struct WireEnvelope: Encodable {

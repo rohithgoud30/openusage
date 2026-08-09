@@ -4,8 +4,8 @@ import FoundationNetworking
 #endif
 
 /// Owns the app's model pricing data: bundled snapshots for offline first launch, on-disk caches in
-/// the XDG data directory, and hourly refreshes from the live feeds (LiteLLM, models.dev, and the
-/// OpenUsage pricing supplement on gh-pages). `current()` never blocks on the network — it serves
+/// the XDG data directory, and hourly refreshes from the live LiteLLM and models.dev feeds.
+/// `current()` never blocks on the network — it serves
 /// the freshest data on hand and revalidates in the background (stale-while-revalidate).
 actor ModelPricingStore {
     static let shared = ModelPricingStore()
@@ -18,7 +18,6 @@ actor ModelPricingStore {
     enum SourceID: String, CaseIterable, Codable, Sendable {
         case litellm
         case modelsDev = "models_dev"
-        case supplement
     }
 
     private struct SourceState: Codable {
@@ -54,8 +53,7 @@ actor ModelPricingStore {
 
     static let defaultSourceURLs: [SourceID: URL] = [
         .litellm: URL(string: "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json")!,
-        .modelsDev: URL(string: "https://models.dev/api.json")!,
-        .supplement: URL(string: "https://robinebers.github.io/openusage/pricing_supplement.json")!
+        .modelsDev: URL(string: "https://models.dev/api.json")!
     ]
 
     private static var defaultCacheDirectory: URL {
@@ -106,13 +104,6 @@ actor ModelPricingStore {
     }
 
     private func loadSupplement() -> PricingSupplement {
-        if let cached = readCache(.supplement) {
-            do {
-                return try PricingSupplement.decode(from: cached)
-            } catch {
-                AppLog.warn("pricing", "cached supplement unreadable, using bundled: \(error.localizedDescription)")
-            }
-        }
         guard let bundled = bundledData("pricing_supplement") else {
             AppLog.error("pricing", "bundled pricing_supplement.json missing")
             return PricingSupplement()
@@ -170,7 +161,7 @@ actor ModelPricingStore {
         }
         if changed {
             rebuildPricing()
-            AppLog.info("pricing", "pricing refreshed (\(pricing.primary.entries.count) LiteLLM, \(pricing.secondary.entries.count) models.dev, \(pricing.supplement.pricing.count) supplement models)")
+            AppLog.info("pricing", "pricing catalogs refreshed (\(pricing.primary.entries.count) LiteLLM, \(pricing.secondary.entries.count) models.dev, \(pricing.supplement.pricing.count) bundled supplement models)")
         }
         writeSourceStates()
     }
@@ -211,16 +202,13 @@ actor ModelPricingStore {
     }
 
     /// Parses the fetched body (throwing on garbage so it never replaces a good cache) and returns
-    /// the bytes to persist — compacted for the big catalogs, verbatim for the supplement.
+    /// compacted bytes to persist.
     private func validatedCacheData(_ source: SourceID, body: Data) throws -> Data {
         switch source {
         case .litellm:
             return try PricingCatalogCodecs.compactData(from: try PricingCatalogCodecs.catalogFromLiteLLM(body))
         case .modelsDev:
             return try PricingCatalogCodecs.compactData(from: try PricingCatalogCodecs.catalogFromModelsDev(body))
-        case .supplement:
-            _ = try PricingSupplement.decode(from: body)
-            return body
         }
     }
 

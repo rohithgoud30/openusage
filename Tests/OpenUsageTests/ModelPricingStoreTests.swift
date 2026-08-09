@@ -41,11 +41,6 @@ final class ModelPricingStoreTests: XCTestCase {
     {"xai": {"models": {"fetched-dev-model": {"cost": {"input": 1, "output": 2, "cache_read": 0.2}}}}}
     """
 
-    private static let supplementFeed = """
-    {"pricing": {"auto": {"input_per_million": 9.0, "output_per_million": 9.0}},
-     "fast_multipliers": {}, "alias_rules": []}
-    """
-
     private func makeStore(
         handler: @escaping @Sendable (HTTPRequest) async throws -> HTTPResponse,
         now: @escaping @Sendable () -> Date = Date.init
@@ -64,10 +59,9 @@ final class ModelPricingStoreTests: XCTestCase {
         let body: String
         if request.url.absoluteString.contains("litellm") {
             body = litellmFeed
-        } else if request.url.host() == "models.dev" {
-            body = modelsDevFeed
         } else {
-            body = supplementFeed
+            XCTAssertEqual(request.url.host(), "models.dev")
+            body = modelsDevFeed
         }
         return HTTPResponse(statusCode: 200, headers: ["etag": "\"v1\""], body: Data(body.utf8))
     }
@@ -82,27 +76,31 @@ final class ModelPricingStoreTests: XCTestCase {
         XCTAssertEqual(pricing.resolve(model: "auto")?.inputPerMillion, 1.25)
     }
 
-    func testRefreshFetchesAllSourcesAndAppliesData() async throws {
+    func testRefreshFetchesCatalogSourcesAndAppliesData() async throws {
         let (store, http) = makeStore(handler: { Self.respond(to: $0) })
         await store.refreshNow()
-        XCTAssertEqual(http.requests.count, 3)
+        XCTAssertEqual(http.requests.count, 2)
 
         let pricing = await store.current()
         XCTAssertEqual(pricing.resolve(model: "fetched-model")?.inputPerMillion, 5)
         XCTAssertEqual(pricing.resolve(model: "fetched-dev-model")?.inputPerMillion, 1)
-        XCTAssertEqual(pricing.resolve(model: "auto")?.inputPerMillion, 9, "fetched supplement replaces bundled")
+        XCTAssertEqual(pricing.resolve(model: "auto")?.inputPerMillion, 1.25, "supplement remains bundled")
         XCTAssertEqual(pricing.resolve(model: "bundled-model")?.inputPerMillion, 1, "bundled entries survive the merge")
     }
 
     func testCachePersistsAcrossStoreInstances() async throws {
         let (store, _) = makeStore(handler: { Self.respond(to: $0) })
         await store.refreshNow()
+        try Data("""
+        {"pricing": {"auto": {"input_per_million": 9.0, "output_per_million": 9.0}},
+         "fast_multipliers": {}, "alias_rules": []}
+        """.utf8).write(to: tempDir.appendingPathComponent("supplement.json"))
 
-        // Second store, network dead: cached fetch results still apply.
+        // Second store, network dead: catalog caches apply, but a stale supplement cache is ignored.
         let (revived, http) = makeStore(handler: { _ in throw URLError(.notConnectedToInternet) })
         let pricing = await revived.current()
         XCTAssertEqual(pricing.resolve(model: "fetched-model")?.inputPerMillion, 5)
-        XCTAssertEqual(pricing.resolve(model: "auto")?.inputPerMillion, 9)
+        XCTAssertEqual(pricing.resolve(model: "auto")?.inputPerMillion, 1.25)
         // Fresh state file -> nothing due until the TTL elapses.
         await revived.refreshNow()
         XCTAssertTrue(http.requests.isEmpty, "sources within TTL must not refetch")
@@ -121,7 +119,7 @@ final class ModelPricingStoreTests: XCTestCase {
             now: { later }
         )
         await aged.refreshNow()
-        XCTAssertEqual(http.requests.count, 3, "all sources past TTL revalidate")
+        XCTAssertEqual(http.requests.count, 2, "both catalog sources past TTL revalidate")
 
         let pricing = await aged.current()
         XCTAssertEqual(pricing.resolve(model: "fetched-model")?.inputPerMillion, 5, "304 keeps cached data")
@@ -138,7 +136,7 @@ final class ModelPricingStoreTests: XCTestCase {
         await aged.refreshNow()
         let pricing = await aged.current()
         XCTAssertEqual(pricing.resolve(model: "fetched-model")?.inputPerMillion, 5)
-        XCTAssertEqual(pricing.resolve(model: "auto")?.inputPerMillion, 9)
+        XCTAssertEqual(pricing.resolve(model: "auto")?.inputPerMillion, 1.25)
     }
 
     func testGarbageFeedDoesNotReplaceGoodCache() async throws {
@@ -161,10 +159,10 @@ final class ModelPricingStoreTests: XCTestCase {
             throw URLError(.notConnectedToInternet)
         })
         await store.refreshNow()
-        XCTAssertEqual(counter.value, 3)
+        XCTAssertEqual(counter.value, 2)
         // Immediately after a failure, nothing is due.
         await store.refreshNow()
-        XCTAssertEqual(counter.value, 3)
+        XCTAssertEqual(counter.value, 2)
     }
 }
 

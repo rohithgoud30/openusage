@@ -9,6 +9,15 @@ final class LocalLimitsAPIWireTests: XCTestCase {
         try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(data)) as? [String: Any])
     }
 
+    func testJSONStringLiteralEscapingRoundTripsControlCharacters() throws {
+        let original = "path\\file \"quoted\"\nnext\tvalue"
+        let escaped = LocalLimitsAPI.escapeJSONStringLiteral(original)
+        let data = Data(#"{"message":"\#(escaped)"}"#.utf8)
+        let decoded = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: String])
+
+        XCTAssertEqual(decoded["message"], original)
+    }
+
     func testKnownResourcesPreserveDescriptorOrderAndIncludeAbsentMetrics() throws {
         let provider = Provider(id: "codex", displayName: "Codex", icon: .providerMark("codex"))
         let session = WidgetDescriptor.percent(

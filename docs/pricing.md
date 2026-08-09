@@ -12,8 +12,8 @@ Prices are layered in this order, with the higher layer winning:
 2. LiteLLM's public model catalog.
 3. models.dev as a gap filler.
 
-Bundled snapshots make first-run and offline pricing possible. The core revalidates each source about
-once an hour and stores fetched copies under:
+Bundled resources make first-run and offline pricing possible. The core revalidates the LiteLLM and
+models.dev catalogs about once an hour and stores fetched copies under:
 
 ```text
 $XDG_DATA_HOME/openusage/pricing/
