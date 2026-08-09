@@ -4,7 +4,7 @@ use ksni::menu::StandardItem;
 use ksni::{Handle, MenuItem, ToolTip, Tray, TrayService};
 
 use crate::model::{LimitResource, LimitsEnvelope, ResourceKind};
-use crate::settings::{LogLevel, TraySettings};
+use crate::settings::{IconStyle, LogLevel, TraySettings};
 use crate::ui::tray_icon::{self, PinnedMetric};
 
 #[derive(Clone, Copy, Debug)]
@@ -24,7 +24,7 @@ pub struct OpenUsageTray {
 
 impl OpenUsageTray {
     pub fn start(actions: Sender<TrayAction>) -> Handle<Self> {
-        let icon_pixmaps = tray_icon::render(&[]);
+        let icon_pixmaps = tray_icon::render(&[], IconStyle::default());
         let service = TrayService::new(Self {
             title: "OpenUsage".to_owned(),
             description: "Usage data has not loaded yet".to_owned(),
@@ -46,7 +46,7 @@ impl OpenUsageTray {
             self.title = "OpenUsage".to_owned();
             self.description = "No metrics are pinned".to_owned();
         }
-        self.icon_pixmaps = tray_icon::render(&group_pinned_metrics(&pinned));
+        self.icon_pixmaps = tray_icon::render(&group_pinned_metrics(&pinned), settings.icon_style);
     }
 
     fn send(&self, action: TrayAction) {
@@ -134,12 +134,13 @@ impl Tray for OpenUsageTray {
     }
 }
 
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Debug, PartialEq)]
 struct PinnedValue {
     provider_id: String,
     provider_display_name: String,
     metric_display_name: String,
     value: String,
+    fraction: Option<f64>,
 }
 
 fn pinned_values(envelope: &LimitsEnvelope, settings: &TraySettings) -> Vec<PinnedValue> {
@@ -173,6 +174,7 @@ fn pinned_values(envelope: &LimitsEnvelope, settings: &TraySettings) -> Vec<Pinn
                 provider_display_name: provider.display_name.clone(),
                 metric_display_name: display_key(metric_id),
                 value,
+                fraction: tray_fraction(resource),
             });
         }
     }
@@ -199,15 +201,31 @@ fn group_pinned_metrics(pinned: &[PinnedValue]) -> Vec<PinnedMetric> {
             .filter(|group| group.provider_id == metric.provider_id)
         {
             group.values.push(metric.value.clone());
+            group.fractions.push(metric.fraction);
         } else {
             groups.push(PinnedMetric {
                 provider_id: metric.provider_id.clone(),
                 provider_display_name: metric.provider_display_name.clone(),
                 values: vec![metric.value.clone()],
+                fractions: vec![metric.fraction],
             });
         }
     }
     groups
+}
+
+fn tray_fraction(resource: &LimitResource) -> Option<f64> {
+    match resource.kind {
+        ResourceKind::Consumption => {
+            let used = resource.used?;
+            let limit = resource.limit?;
+            if limit <= 0.0 {
+                return None;
+            }
+            Some((used / limit).clamp(0.0, 1.0))
+        }
+        ResourceKind::Balance => None,
+    }
 }
 
 fn tray_value(resource: &LimitResource) -> Option<String> {
@@ -267,11 +285,11 @@ pub(crate) fn display_key(key: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use crate::model::LimitsEnvelope;
+    use crate::model::{LimitResource, LimitsEnvelope, ResourceKind};
     use crate::settings::TraySettings;
     use crate::ui::tray_icon::PinnedMetric;
 
-    use super::{group_pinned_metrics, pinned_values};
+    use super::{group_pinned_metrics, pinned_values, tray_fraction};
 
     #[test]
     fn extracts_and_groups_only_enabled_pinned_metrics_with_values() {
@@ -305,13 +323,59 @@ mod tests {
                     provider_id: "claude".to_owned(),
                     provider_display_name: "Claude".to_owned(),
                     values: vec!["$12.5".to_owned(), "42%".to_owned()],
+                    fractions: vec![Some(0.125), Some(0.42)],
                 },
                 PinnedMetric {
                     provider_id: "opencode".to_owned(),
                     provider_display_name: "OpenCode".to_owned(),
                     values: vec!["$4.2".to_owned()],
+                    fractions: vec![Some(0.168)],
                 },
             ]
         );
+    }
+
+    #[test]
+    fn computes_only_bounded_consumption_fractions_and_clamps_them() {
+        assert_eq!(
+            tray_fraction(&resource(
+                ResourceKind::Consumption,
+                Some(25.0),
+                Some(100.0)
+            )),
+            Some(0.25)
+        );
+        assert_eq!(
+            tray_fraction(&resource(
+                ResourceKind::Consumption,
+                Some(125.0),
+                Some(100.0)
+            )),
+            Some(1.0)
+        );
+        assert_eq!(
+            tray_fraction(&resource(ResourceKind::Balance, Some(25.0), Some(100.0))),
+            None
+        );
+        assert_eq!(
+            tray_fraction(&resource(ResourceKind::Consumption, Some(25.0), None)),
+            None
+        );
+    }
+
+    fn resource(kind: ResourceKind, used: Option<f64>, limit: Option<f64>) -> LimitResource {
+        LimitResource {
+            kind,
+            unit: "percent".to_owned(),
+            used,
+            available: None,
+            limit,
+            remaining: None,
+            utilization: None,
+            resets_at: None,
+            window_seconds: None,
+            expires_at: None,
+            estimated: None,
+        }
     }
 }

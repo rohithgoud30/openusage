@@ -19,6 +19,14 @@ pub enum Theme {
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "kebab-case")]
+pub enum IconStyle {
+    #[default]
+    Text,
+    Bars,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, Eq, PartialEq)]
+#[serde(rename_all = "kebab-case")]
 pub enum Density {
     Compact,
     #[default]
@@ -65,6 +73,7 @@ pub enum LogLevel {
 pub struct TraySettings {
     pub refresh_interval_secs: u64,
     pub theme: Theme,
+    pub icon_style: IconStyle,
     pub density: Density,
     pub usage_display: UsageDisplay,
     pub always_show_pacing: bool,
@@ -83,6 +92,7 @@ impl Default for TraySettings {
         Self {
             refresh_interval_secs: 300,
             theme: Theme::System,
+            icon_style: IconStyle::Text,
             density: Density::Comfortable,
             usage_display: UsageDisplay::Remaining,
             always_show_pacing: false,
@@ -230,7 +240,9 @@ pub fn settings_path() -> Result<PathBuf> {
 mod tests {
     use std::fs;
 
-    use super::{Density, LogLevel, ResetTimes, Theme, TimeFormat, TraySettings, UsageDisplay};
+    use super::{
+        Density, IconStyle, LogLevel, ResetTimes, Theme, TimeFormat, TraySettings, UsageDisplay,
+    };
     use crate::model::LimitsEnvelope;
 
     #[test]
@@ -238,6 +250,7 @@ mod tests {
         let settings: TraySettings = toml::from_str("").unwrap_or_default();
         assert_eq!(settings.refresh_interval_secs, 300);
         assert_eq!(settings.theme, Theme::System);
+        assert_eq!(settings.icon_style, IconStyle::Text);
         assert_eq!(settings.density, Density::Comfortable);
         assert_eq!(settings.usage_display, UsageDisplay::Remaining);
         assert!(!settings.always_show_pacing);
@@ -277,6 +290,7 @@ mod tests {
         assert!(loaded.as_ref().is_ok_and(|settings| {
             settings.refresh_interval_secs == 600
                 && settings.theme == Theme::System
+                && settings.icon_style == IconStyle::Text
                 && settings.density == Density::Comfortable
                 && !settings.providers["codex"].enabled
         }));
@@ -341,6 +355,7 @@ order = 7
         let path = directory.join("tray.toml");
         let settings = TraySettings {
             theme: Theme::Light,
+            icon_style: IconStyle::Bars,
             density: Density::Compact,
             usage_display: UsageDisplay::Used,
             always_show_pacing: true,
@@ -354,12 +369,31 @@ order = 7
             ..TraySettings::default()
         };
         let save_result = settings.save_to(&path);
+        let serialized = fs::read_to_string(&path);
         let loaded = TraySettings::load_from(&path);
         let cleanup_result = fs::remove_dir_all(directory);
 
         assert!(save_result.is_ok());
+        assert!(serialized
+            .as_ref()
+            .is_ok_and(|contents| contents.contains("icon_style = \"bars\"")));
         assert_eq!(loaded.ok(), Some(settings));
         assert!(cleanup_result.is_ok());
+    }
+
+    #[test]
+    fn icon_style_uses_kebab_case_toml_values() {
+        let text: TraySettings = toml::from_str("icon_style = \"text\"").unwrap_or_default();
+        let bars: TraySettings = toml::from_str("icon_style = \"bars\"").unwrap_or_default();
+
+        assert_eq!(text.icon_style, IconStyle::Text);
+        assert_eq!(bars.icon_style, IconStyle::Bars);
+        assert!(
+            toml::to_string(&text).is_ok_and(|contents| contents.contains("icon_style = \"text\""))
+        );
+        assert!(
+            toml::to_string(&bars).is_ok_and(|contents| contents.contains("icon_style = \"bars\""))
+        );
     }
 
     #[test]

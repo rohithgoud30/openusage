@@ -2,6 +2,8 @@ use gtk4::cairo::{Context, FontSlant, FontWeight, Format, ImageSurface};
 use gtk4::gdk;
 use ksni::Icon;
 
+use crate::settings::IconStyle;
+
 use super::icons::{decode_icon_mask, paint_icon_mask};
 
 const OUTPUT_HEIGHTS: [i32; 2] = [24, 48];
@@ -18,14 +20,133 @@ const FONT_SIZE: f64 = 12.0;
 // SNI pixmaps cannot adapt to the host theme, so use a deliberate dark-bar tint.
 const FOREGROUND: f64 = 0.93;
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PinnedMetric {
     pub provider_id: String,
     pub provider_display_name: String,
     pub values: Vec<String>,
+    pub fractions: Vec<Option<f64>>,
 }
 
-pub fn render(pinned: &[PinnedMetric]) -> Vec<Icon> {
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct BarGeometry {
+    y: f64,
+    track_h: f64,
+    rx: f64,
+    pad: f64,
+    gap: f64,
+    track_x: f64,
+    track_w: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct FillGeometry {
+    fill_w: f64,
+    remainder_w: f64,
+    divider_x: Option<f64>,
+}
+
+#[derive(Clone, Copy)]
+struct UnevenRoundedRect {
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    leading: f64,
+    trailing: f64,
+}
+
+fn bars_layout(side: f64, bar_count: usize) -> Vec<BarGeometry> {
+    let n = bar_count;
+    let pad = (side * 0.08).round().max(1.0);
+    let gap = (side * 0.03).round().max(1.0);
+    let track_x = pad;
+    let track_w = side - 2.0 * pad;
+    let layout_n = n.max(2) as f64;
+    let track_h = ((side - 2.0 * pad - (layout_n - 1.0) * gap) / layout_n)
+        .floor()
+        .max(1.0);
+    let rx = (track_h / 3.0).floor().max(1.0);
+    let total_bars_h = n as f64 * track_h + n.saturating_sub(1) as f64 * gap;
+    let y_offset = pad + ((side - 2.0 * pad - total_bars_h) / 2.0).floor();
+
+    (0..n)
+        .map(|index| BarGeometry {
+            y: y_offset + index as f64 * (track_h + gap) + 1.0,
+            track_h,
+            rx,
+            pad,
+            gap,
+            track_x,
+            track_w,
+        })
+        .collect()
+}
+
+fn visual_fraction(fraction: f64) -> f64 {
+    if !fraction.is_finite() {
+        return 0.0;
+    }
+    let clamped = fraction.clamp(0.0, 1.0);
+    if clamped > 0.7 && clamped < 1.0 {
+        let remainder = 1.0 - clamped;
+        let quantized = ((remainder / 0.15).ceil() * 0.15).min(1.0);
+        return (1.0 - quantized).max(0.0);
+    }
+    clamped
+}
+
+fn fill_geometry(track_w: f64, fraction: f64) -> FillGeometry {
+    if !fraction.is_finite() || fraction <= 0.0 {
+        return FillGeometry {
+            fill_w: 0.0,
+            remainder_w: 0.0,
+            divider_x: None,
+        };
+    }
+    let visual = visual_fraction(fraction);
+    if visual >= 1.0 {
+        return FillGeometry {
+            fill_w: track_w,
+            remainder_w: 0.0,
+            divider_x: None,
+        };
+    }
+    let min_visible = (track_w * 0.2).round().max(4.0);
+    let max_fill_w = (track_w - min_visible).max(1.0);
+    let fill_w = (track_w * visual).round().clamp(1.0, max_fill_w);
+    let true_remainder = track_w - fill_w;
+    let remainder_w = true_remainder.max(min_visible).min(track_w - 1.0);
+    FillGeometry {
+        fill_w,
+        remainder_w,
+        divider_x: Some(track_w - remainder_w),
+    }
+}
+
+pub fn render(pinned: &[PinnedMetric], icon_style: IconStyle) -> Vec<Icon> {
+    if icon_style == IconStyle::Bars {
+        let fractions = pinned
+            .iter()
+            .flat_map(|metric| metric.fractions.iter().copied().flatten())
+            .take(4)
+            .collect::<Vec<_>>();
+        if !fractions.is_empty() {
+            return OUTPUT_HEIGHTS
+                .into_iter()
+                .map(|height| match render_bars_at_height(height, &fractions) {
+                    Ok(icon) => icon,
+                    Err(error) => {
+                        eprintln!(
+                            "Could not render the {height}px OpenUsage bars tray icon: {error}"
+                        );
+                        fallback_icon(height)
+                    }
+                })
+                .collect();
+        }
+    }
+
     let brand = match decode_icon_mask("openusage") {
         Ok(surface) => Some(surface),
         Err(error) => {
@@ -34,10 +155,15 @@ pub fn render(pinned: &[PinnedMetric]) -> Vec<Icon> {
         }
     };
 
+    let text_pinned = if icon_style == IconStyle::Bars {
+        &[]
+    } else {
+        pinned
+    };
     OUTPUT_HEIGHTS
         .into_iter()
         .map(
-            |height| match render_at_height(height, pinned, brand.as_ref()) {
+            |height| match render_at_height(height, text_pinned, brand.as_ref()) {
                 Ok(icon) => icon,
                 Err(error) => {
                     eprintln!("Could not render the {height}px OpenUsage tray icon: {error}");
@@ -46,6 +172,80 @@ pub fn render(pinned: &[PinnedMetric]) -> Vec<Icon> {
             },
         )
         .collect()
+}
+
+fn render_bars_at_height(height: i32, fractions: &[f64]) -> Result<Icon, String> {
+    let width = height;
+    let scale = f64::from(height) / LOGICAL_HEIGHT;
+    let glyph_side = GLYPH_SIDE * scale;
+    let glyph_x = (f64::from(width) - glyph_side) / 2.0;
+    let glyph_y = (f64::from(height) - glyph_side) / 2.0;
+    let layout = bars_layout(glyph_side, fractions.len());
+    let mut surface =
+        ImageSurface::create(Format::ARgb32, width, height).map_err(|error| error.to_string())?;
+    let context = Context::new(&surface).map_err(|error| error.to_string())?;
+
+    for (bar, fraction) in layout.iter().zip(fractions) {
+        let x = glyph_x + bar.track_x;
+        let y = glyph_y + bar.y;
+        set_foreground_alpha(&context, 0.16);
+        fill_uneven_rounded_rect(
+            &context,
+            UnevenRoundedRect {
+                x,
+                y,
+                w: bar.track_w,
+                h: bar.track_h,
+                leading: bar.rx,
+                trailing: bar.rx,
+            },
+        )
+        .map_err(|error| error.to_string())?;
+
+        let fill = fill_geometry(bar.track_w, *fraction);
+        if fill.fill_w > 0.0 {
+            let trailing = if fill.fill_w >= bar.track_w {
+                bar.rx
+            } else {
+                (bar.rx * 0.35).floor().max(0.0)
+            };
+            set_foreground_alpha(&context, 1.0);
+            fill_uneven_rounded_rect(
+                &context,
+                UnevenRoundedRect {
+                    x,
+                    y,
+                    w: fill.fill_w,
+                    h: bar.track_h,
+                    leading: bar.rx,
+                    trailing,
+                },
+            )
+            .map_err(|error| error.to_string())?;
+
+            if fill.remainder_w > 0.0 {
+                if let Some(divider_x) = fill.divider_x {
+                    set_foreground_alpha(&context, 0.24);
+                    fill_uneven_rounded_rect(
+                        &context,
+                        UnevenRoundedRect {
+                            x: x + divider_x,
+                            y,
+                            w: fill.remainder_w,
+                            h: bar.track_h,
+                            leading: (bar.rx * 0.2).floor().max(0.0),
+                            trailing: bar.rx,
+                        },
+                    )
+                    .map_err(|error| error.to_string())?;
+                }
+            }
+        }
+    }
+
+    drop(context);
+    surface.flush();
+    surface_to_icon(&mut surface, width, height)
 }
 
 fn render_at_height(
@@ -186,6 +386,72 @@ fn foreground_color() -> gdk::RGBA {
     gdk::RGBA::new(FOREGROUND as f32, FOREGROUND as f32, FOREGROUND as f32, 1.0)
 }
 
+fn set_foreground_alpha(context: &Context, alpha: f64) {
+    let color = foreground_color();
+    context.set_source_rgba(
+        f64::from(color.red()),
+        f64::from(color.green()),
+        f64::from(color.blue()),
+        alpha,
+    );
+}
+
+fn fill_uneven_rounded_rect(
+    context: &Context,
+    rect: UnevenRoundedRect,
+) -> Result<(), gtk4::cairo::Error> {
+    let radius_limit = (rect.w / 2.0).min(rect.h / 2.0).max(0.0);
+    let leading = rect.leading.clamp(0.0, radius_limit);
+    let trailing = rect.trailing.clamp(0.0, radius_limit);
+    let right = rect.x + rect.w;
+    let bottom = rect.y + rect.h;
+
+    context.new_sub_path();
+    context.move_to(rect.x + leading, rect.y);
+    context.line_to(right - trailing, rect.y);
+    if trailing > 0.0 {
+        context.arc(
+            right - trailing,
+            rect.y + trailing,
+            trailing,
+            -std::f64::consts::FRAC_PI_2,
+            0.0,
+        );
+    }
+    context.line_to(right, bottom - trailing);
+    if trailing > 0.0 {
+        context.arc(
+            right - trailing,
+            bottom - trailing,
+            trailing,
+            0.0,
+            std::f64::consts::FRAC_PI_2,
+        );
+    }
+    context.line_to(rect.x + leading, bottom);
+    if leading > 0.0 {
+        context.arc(
+            rect.x + leading,
+            bottom - leading,
+            leading,
+            std::f64::consts::FRAC_PI_2,
+            std::f64::consts::PI,
+        );
+    }
+    context.line_to(rect.x, rect.y + leading);
+    if leading > 0.0 {
+        context.arc(
+            rect.x + leading,
+            rect.y + leading,
+            leading,
+            std::f64::consts::PI,
+            std::f64::consts::PI + std::f64::consts::FRAC_PI_2,
+        );
+    }
+    context.close_path();
+    context.fill()
+}
+
 fn paint_fallback_glyph(
     context: &Context,
     x: f64,
@@ -257,7 +523,49 @@ fn sanitize_text(text: String) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::argb32_to_network;
+    use super::{argb32_to_network, bars_layout, fill_geometry, FillGeometry};
+
+    #[test]
+    fn lays_out_one_to_four_bars_in_a_24_pixel_square() {
+        let expected = [(1, 9.0, 3.0), (2, 9.0, 3.0), (3, 6.0, 2.0), (4, 4.0, 1.0)];
+
+        for (count, track_h, rx) in expected {
+            let bars = bars_layout(24.0, count);
+            assert_eq!(bars.len(), count);
+            assert!(bars.iter().all(|bar| bar.pad == 2.0 && bar.gap == 1.0));
+            assert!(bars
+                .iter()
+                .all(|bar| bar.track_h == track_h && bar.rx == rx));
+        }
+    }
+
+    #[test]
+    fn computes_regular_near_full_and_full_fill_geometry() {
+        assert_eq!(
+            fill_geometry(20.0, 0.5),
+            FillGeometry {
+                fill_w: 10.0,
+                remainder_w: 10.0,
+                divider_x: Some(10.0),
+            }
+        );
+        assert_eq!(
+            fill_geometry(20.0, 0.97),
+            FillGeometry {
+                fill_w: 16.0,
+                remainder_w: 4.0,
+                divider_x: Some(16.0),
+            }
+        );
+        assert_eq!(
+            fill_geometry(20.0, 1.0),
+            FillGeometry {
+                fill_w: 20.0,
+                remainder_w: 0.0,
+                divider_x: None,
+            }
+        );
+    }
 
     #[test]
     fn converts_native_argb32_words_to_network_byte_order_with_stride() {

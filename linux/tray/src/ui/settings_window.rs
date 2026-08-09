@@ -12,7 +12,7 @@ use crate::logging;
 use crate::model::LimitsEnvelope;
 use crate::portal::{GlobalShortcutStatus, HYPRLAND_BIND};
 use crate::settings::{
-    Density, LogLevel, ResetTimes, Theme, TimeFormat, TraySettings, UsageDisplay,
+    Density, IconStyle, LogLevel, ResetTimes, Theme, TimeFormat, TraySettings, UsageDisplay,
 };
 use crate::tray::display_key;
 use crate::xdg;
@@ -121,6 +121,23 @@ fn add_general_group(
         });
     });
     group.add(&theme);
+
+    let icon_style = combo_row(
+        "Icon Style",
+        &["Text", "Bars"],
+        u32::from(snapshot.icon_style == IconStyle::Bars),
+    );
+    let settings_for_icon_style = Arc::clone(&settings);
+    icon_style.connect_selected_notify(move |row| {
+        update_settings(&settings_for_icon_style, |settings| {
+            settings.icon_style = if row.selected() == 0 {
+                IconStyle::Text
+            } else {
+                IconStyle::Bars
+            };
+        });
+    });
+    group.add(&icon_style);
 
     let density = combo_row(
         "Density",
