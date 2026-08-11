@@ -8,15 +8,16 @@ use super::icons::{decode_icon_mask, paint_icon_mask};
 
 const OUTPUT_HEIGHTS: [i32; 2] = [24, 48];
 const LOGICAL_HEIGHT: f64 = 24.0;
-const GLYPH_SIDE: f64 = 18.0;
+const BARS_GLYPH_SIDE: f64 = 18.0;
+const EDGE_MARGIN: f64 = 1.0;
+const GLYPH_SIDE: f64 = LOGICAL_HEIGHT - 2.0 * EDGE_MARGIN;
 const GLYPH_INSET: f64 = 0.08;
-const PROVIDER_SIDE: f64 = 16.0;
 const PROVIDER_INSET: f64 = 0.04;
 const HORIZONTAL_PADDING: f64 = 2.0;
-const BRAND_GROUP_GAP: f64 = 7.0;
 const ICON_TEXT_GAP: f64 = 4.0;
 const PROVIDER_GROUP_GAP: f64 = 11.0;
-const FONT_SIZE: f64 = 12.0;
+const MAX_STRIP_WIDTH_LOGICAL: f64 = 400.0;
+const FONT_SIZE: f64 = 32.0;
 // SNI pixmaps cannot adapt to the host theme, so use a deliberate dark-bar tint.
 const FOREGROUND: f64 = 0.93;
 
@@ -46,6 +47,12 @@ struct FillGeometry {
     divider_x: Option<f64>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct SegmentLayout {
+    glyph_x: f64,
+    text_x: f64,
+}
+
 #[derive(Clone, Copy)]
 struct UnevenRoundedRect {
     x: f64,
@@ -54,6 +61,45 @@ struct UnevenRoundedRect {
     h: f64,
     leading: f64,
     trailing: f64,
+}
+
+/// Positions segments and drops trailing entries until their combined width fits `max_width`.
+fn layout_segments(
+    start_x: f64,
+    glyph_side: f64,
+    icon_text_gap: f64,
+    group_gap: f64,
+    text_widths: &[f64],
+    max_width: f64,
+) -> (Vec<SegmentLayout>, f64, usize) {
+    let mut kept = text_widths.len();
+    let total_width = loop {
+        let segment_widths = text_widths[..kept]
+            .iter()
+            .map(|text_width| glyph_side + icon_text_gap + text_width)
+            .sum::<f64>();
+        let gaps = group_gap * kept.saturating_sub(1) as f64;
+        let total = segment_widths + gaps;
+        if total <= max_width || kept == 0 {
+            break total;
+        }
+        kept -= 1;
+    };
+
+    let mut x = start_x;
+    let layouts = text_widths[..kept]
+        .iter()
+        .map(|text_width| {
+            let layout = SegmentLayout {
+                glyph_x: x,
+                text_x: x + glyph_side + icon_text_gap,
+            };
+            x = layout.text_x + text_width + group_gap;
+            layout
+        })
+        .collect();
+
+    (layouts, total_width, text_widths.len() - kept)
 }
 
 fn bars_layout(side: f64, bar_count: usize) -> Vec<BarGeometry> {
@@ -180,7 +226,7 @@ pub fn render(pinned: &[PinnedMetric], icon_style: IconStyle) -> Vec<Icon> {
 fn render_bars_at_height(height: i32, fractions: &[f64]) -> Result<Icon, String> {
     let width = height;
     let scale = f64::from(height) / LOGICAL_HEIGHT;
-    let glyph_side = GLYPH_SIDE * scale;
+    let glyph_side = BARS_GLYPH_SIDE * scale;
     let glyph_x = (f64::from(width) - glyph_side) / 2.0;
     let glyph_y = (f64::from(height) - glyph_side) / 2.0;
     let layout = bars_layout(glyph_side, fractions.len());
@@ -290,23 +336,28 @@ fn render_at_height(
     drop(measurement_context);
     drop(measurement_surface);
 
-    // These logical paddings mirror the compact macOS strip: an 18pt brand box, then
-    // 16pt provider glyphs with 4pt value gaps and a looser 11pt provider-group gap.
+    let outer_padding = HORIZONTAL_PADDING * scale;
+    let text_widths = measured_groups
+        .iter()
+        .map(|(_, _, _, text_width)| *text_width)
+        .collect::<Vec<_>>();
+    let (segment_layouts, segment_width, dropped) = layout_segments(
+        outer_padding,
+        GLYPH_SIDE * scale,
+        ICON_TEXT_GAP * scale,
+        PROVIDER_GROUP_GAP * scale,
+        &text_widths,
+        (MAX_STRIP_WIDTH_LOGICAL - 2.0 * HORIZONTAL_PADDING) * scale,
+    );
+    if dropped > 0 {
+        eprintln!(
+            "OpenUsage tray text strip: dropping {dropped} trailing segment(s), width capped at {MAX_STRIP_WIDTH_LOGICAL}px"
+        );
+    }
     let width = if measured_groups.is_empty() {
         height
     } else {
-        let group_widths = measured_groups
-            .iter()
-            .map(|(_, _, _, text_width)| PROVIDER_SIDE * scale + ICON_TEXT_GAP * scale + text_width)
-            .sum::<f64>();
-        let inter_group_gaps =
-            PROVIDER_GROUP_GAP * scale * measured_groups.len().saturating_sub(1) as f64;
-        (HORIZONTAL_PADDING * 2.0 * scale
-            + GLYPH_SIDE * scale
-            + BRAND_GROUP_GAP * scale
-            + group_widths
-            + inter_group_gaps)
-            .ceil() as i32
+        (segment_width + 2.0 * outer_padding).ceil() as i32
     };
 
     let mut surface =
@@ -315,41 +366,38 @@ fn render_at_height(
     context.set_source_rgba(FOREGROUND, FOREGROUND, FOREGROUND, 1.0);
 
     let brand_side = GLYPH_SIDE * scale;
-    let brand_x = if measured_groups.is_empty() {
-        (f64::from(width) - brand_side) / 2.0
-    } else {
-        HORIZONTAL_PADDING * scale
-    };
+    let brand_x = (f64::from(width) - brand_side) / 2.0;
     let brand_y = (f64::from(height) - brand_side) / 2.0;
-    if let Some(brand) = brand {
-        paint_icon_mask(
-            &context,
-            brand,
-            brand_x,
-            brand_y,
-            brand_side,
-            GLYPH_INSET,
-            &foreground_color(),
-        )
-        .map_err(|error| error.to_string())?;
-    } else {
-        paint_fallback_glyph(&context, brand_x, brand_y, brand_side)
+    if measured_groups.is_empty() {
+        if let Some(brand) = brand {
+            // The bundled mask already has an approximately 8% transparent border. Cancel that
+            // source padding so the visible art occupies the requested full-height glyph box.
+            paint_icon_mask(
+                &context,
+                brand,
+                brand_x,
+                brand_y,
+                brand_side,
+                -GLYPH_INSET,
+                &foreground_color(),
+            )
             .map_err(|error| error.to_string())?;
-    }
-
-    if !measured_groups.is_empty() {
+        } else {
+            paint_fallback_glyph(&context, brand_x, brand_y, brand_side)
+                .map_err(|error| error.to_string())?;
+        }
+    } else {
         configure_text(&context, scale);
-        let provider_side = PROVIDER_SIDE * scale;
-        let provider_y = (f64::from(height) - provider_side) / 2.0;
-        let mut x = brand_x + brand_side + BRAND_GROUP_GAP * scale;
-        for (index, (metric, text, extents, text_width)) in measured_groups.iter().enumerate() {
+        let glyph_side = GLYPH_SIDE * scale;
+        let glyph_y = (f64::from(height) - glyph_side) / 2.0;
+        for (layout, (metric, text, extents, _)) in segment_layouts.iter().zip(&measured_groups) {
             match decode_icon_mask(&metric.provider_id) {
                 Ok(provider_icon) => paint_icon_mask(
                     &context,
                     &provider_icon,
-                    x,
-                    provider_y,
-                    provider_side,
+                    layout.glyph_x,
+                    glyph_y,
+                    glyph_side,
                     PROVIDER_INSET,
                     &foreground_color(),
                 )
@@ -359,19 +407,14 @@ fn render_at_height(
                         "Could not prepare the {} tray glyph: {error}",
                         metric.provider_display_name
                     );
-                    paint_fallback_glyph(&context, x, provider_y, provider_side)
+                    paint_fallback_glyph(&context, layout.glyph_x, glyph_y, glyph_side)
                         .map_err(|error| error.to_string())?;
                 }
             }
 
-            x += provider_side + ICON_TEXT_GAP * scale;
             let baseline = (f64::from(height) - extents.height()) / 2.0 - extents.y_bearing();
-            context.move_to(x, baseline);
+            context.move_to(layout.text_x, baseline);
             context.show_text(text).map_err(|error| error.to_string())?;
-            x += text_width;
-            if index + 1 < measured_groups.len() {
-                x += PROVIDER_GROUP_GAP * scale;
-            }
         }
     }
 
@@ -461,7 +504,7 @@ fn paint_fallback_glyph(
     y: f64,
     side: f64,
 ) -> Result<(), gtk4::cairo::Error> {
-    let radius = side * 0.36;
+    let radius = side / 2.0;
     context.arc(
         x + side / 2.0,
         y + side / 2.0,
@@ -526,7 +569,102 @@ fn sanitize_text(text: String) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{argb32_to_network, bars_layout, fill_geometry, FillGeometry};
+    use ksni::Icon;
+
+    use crate::settings::IconStyle;
+
+    use super::{
+        argb32_to_network, bars_layout, fill_geometry, layout_segments, render, FillGeometry,
+        PinnedMetric, SegmentLayout, EDGE_MARGIN, LOGICAL_HEIGHT,
+    };
+
+    fn transparent_row_margins(icon: &Icon) -> (usize, usize) {
+        let row_bytes = icon.width as usize * 4;
+        let transparent_rows = icon
+            .data
+            .chunks_exact(row_bytes)
+            .map(|row| row.chunks_exact(4).all(|pixel| pixel[0] == 0))
+            .collect::<Vec<_>>();
+        let leading = transparent_rows.iter().take_while(|row| **row).count();
+        let trailing = transparent_rows
+            .iter()
+            .rev()
+            .take_while(|row| **row)
+            .count();
+        (leading, trailing)
+    }
+
+    #[test]
+    fn lays_out_multiple_text_segments() {
+        let (layouts, total_width, dropped) =
+            layout_segments(2.0, 22.0, 4.0, 11.0, &[10.0, 20.0, 30.0], 200.0);
+
+        assert_eq!(
+            layouts,
+            vec![
+                SegmentLayout {
+                    glyph_x: 2.0,
+                    text_x: 28.0,
+                },
+                SegmentLayout {
+                    glyph_x: 49.0,
+                    text_x: 75.0,
+                },
+                SegmentLayout {
+                    glyph_x: 106.0,
+                    text_x: 132.0,
+                },
+            ]
+        );
+        assert_eq!(total_width, 160.0);
+        assert_eq!(dropped, 0);
+    }
+
+    #[test]
+    fn drops_trailing_text_segments_to_fit_width_cap() {
+        let (layouts, total_width, dropped) =
+            layout_segments(2.0, 22.0, 4.0, 11.0, &[10.0, 20.0, 30.0], 100.0);
+
+        assert_eq!(layouts.len(), 2);
+        assert_eq!(total_width, 93.0);
+        assert!(total_width <= 100.0);
+        assert_eq!(dropped, 1);
+    }
+
+    #[test]
+    fn rendered_text_icons_have_at_most_the_configured_edge_margin() {
+        let pinned = [
+            PinnedMetric {
+                provider_id: "claude".to_owned(),
+                provider_display_name: "Claude".to_owned(),
+                values: vec!["42%".to_owned()],
+                fractions: Vec::new(),
+            },
+            PinnedMetric {
+                provider_id: "codex".to_owned(),
+                provider_display_name: "Codex".to_owned(),
+                values: vec!["73%".to_owned()],
+                fractions: Vec::new(),
+            },
+        ];
+
+        let cases = [
+            ("brand", render(&[], IconStyle::Text)),
+            ("segments", render(&pinned, IconStyle::Text)),
+        ];
+        for (case, icons) in cases {
+            for icon in icons {
+                let margins = transparent_row_margins(&icon);
+                let allowed =
+                    (EDGE_MARGIN * f64::from(icon.height) / LOGICAL_HEIGHT).round() as usize;
+                assert!(
+                    margins.0 <= allowed && margins.1 <= allowed,
+                    "{case} {}px icon had margins {margins:?}, expected at most {allowed}",
+                    icon.height
+                );
+            }
+        }
+    }
 
     #[test]
     fn lays_out_one_to_four_bars_in_a_24_pixel_square() {
