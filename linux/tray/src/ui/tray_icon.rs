@@ -8,16 +8,17 @@ use super::icons::{decode_icon_mask, paint_icon_mask};
 
 const OUTPUT_HEIGHTS: [i32; 2] = [24, 48];
 const LOGICAL_HEIGHT: f64 = 24.0;
-const BARS_GLYPH_SIDE: f64 = 18.0;
-const EDGE_MARGIN: f64 = 1.0;
-const GLYPH_SIDE: f64 = LOGICAL_HEIGHT - 2.0 * EDGE_MARGIN;
+const GLYPH_SIDE: f64 = 18.0;
+const PROVIDER_SIDE: f64 = 16.0;
 const GLYPH_INSET: f64 = 0.08;
 const PROVIDER_INSET: f64 = 0.04;
 const HORIZONTAL_PADDING: f64 = 2.0;
 const ICON_TEXT_GAP: f64 = 4.0;
 const PROVIDER_GROUP_GAP: f64 = 11.0;
 const MAX_STRIP_WIDTH_LOGICAL: f64 = 400.0;
-const FONT_SIZE: f64 = 32.0;
+const FONT_SIZE: f64 = 12.0;
+const STACKED_FONT_SIZE: f64 = 9.0;
+const STACKED_LINE_GAP: f64 = -2.0;
 // SNI pixmaps cannot adapt to the host theme, so use a deliberate dark-bar tint.
 const FOREGROUND: f64 = 0.93;
 
@@ -51,6 +52,19 @@ struct FillGeometry {
 struct SegmentLayout {
     glyph_x: f64,
     text_x: f64,
+}
+
+struct MeasuredLine {
+    text: String,
+    width: f64,
+    height: f64,
+    y_bearing: f64,
+}
+
+struct MeasuredText {
+    lines: Vec<MeasuredLine>,
+    width: f64,
+    stacked_layout: Option<(f64, Vec<f64>)>,
 }
 
 #[derive(Clone, Copy)]
@@ -100,6 +114,24 @@ fn layout_segments(
         .collect();
 
     (layouts, total_width, text_widths.len() - kept)
+}
+
+/// Baseline y-offsets (from the top of the stacked block) and the block's total height, for
+/// `line_count` lines of a font with the given ascent/descent, spaced `gap` apart (gap may be
+/// negative for tighter-than-natural spacing). Clamps line pitch to a minimum of 1.0 so a
+/// pathological negative gap can't collapse or invert the stack.
+fn stacked_line_offsets(ascent: f64, descent: f64, gap: f64, line_count: usize) -> (f64, Vec<f64>) {
+    if line_count == 0 {
+        return (0.0, Vec::new());
+    }
+
+    let line_height = ascent + descent;
+    let pitch = (line_height + gap).max(1.0);
+    let offsets = (0..line_count)
+        .map(|index| ascent + index as f64 * pitch)
+        .collect();
+    let block_height = line_height + line_count.saturating_sub(1) as f64 * pitch;
+    (block_height, offsets)
 }
 
 fn bars_layout(side: f64, bar_count: usize) -> Vec<BarGeometry> {
@@ -226,7 +258,7 @@ pub fn render(pinned: &[PinnedMetric], icon_style: IconStyle) -> Vec<Icon> {
 fn render_bars_at_height(height: i32, fractions: &[f64]) -> Result<Icon, String> {
     let width = height;
     let scale = f64::from(height) / LOGICAL_HEIGHT;
-    let glyph_side = BARS_GLYPH_SIDE * scale;
+    let glyph_side = GLYPH_SIDE * scale;
     let glyph_x = (f64::from(width) - glyph_side) / 2.0;
     let glyph_y = (f64::from(height) - glyph_side) / 2.0;
     let layout = bars_layout(glyph_side, fractions.len());
@@ -305,14 +337,14 @@ fn render_at_height(
     let groups = pinned
         .iter()
         .filter_map(|metric| {
-            let text = metric
+            let lines = metric
                 .values
                 .iter()
                 .filter(|value| !value.is_empty())
                 .cloned()
-                .collect::<Vec<_>>()
-                .join(" ");
-            (!text.is_empty()).then_some((metric, sanitize_text(text)))
+                .map(sanitize_text)
+                .collect::<Vec<_>>();
+            (!lines.is_empty()).then_some((metric, lines))
         })
         .collect::<Vec<_>>();
     let scale = f64::from(height) / LOGICAL_HEIGHT;
@@ -320,18 +352,55 @@ fn render_at_height(
         ImageSurface::create(Format::ARgb32, 1, 1).map_err(|error| error.to_string())?;
     let measurement_context =
         Context::new(&measurement_surface).map_err(|error| error.to_string())?;
-    configure_text(&measurement_context, scale);
 
     let mut measured_groups = Vec::with_capacity(groups.len());
-    for (metric, text) in groups {
-        let extents = measurement_context
-            .text_extents(&text)
-            .map_err(|error| error.to_string())?;
-        let width = extents
-            .x_advance()
-            .max(extents.x_bearing() + extents.width())
-            .max(0.0);
-        measured_groups.push((metric, text, extents, width));
+    for (metric, lines) in groups {
+        let is_stacked = lines.len() > 1;
+        if is_stacked {
+            configure_stacked_text(&measurement_context, scale);
+        } else {
+            configure_text(&measurement_context, scale);
+        }
+
+        let mut measured_lines = Vec::with_capacity(lines.len());
+        let mut width: f64 = 0.0;
+        for text in lines {
+            let extents = measurement_context
+                .text_extents(&text)
+                .map_err(|error| error.to_string())?;
+            let line_width = extents
+                .x_advance()
+                .max(extents.x_bearing() + extents.width())
+                .max(0.0);
+            width = width.max(line_width);
+            measured_lines.push(MeasuredLine {
+                text,
+                width: line_width,
+                height: extents.height(),
+                y_bearing: extents.y_bearing(),
+            });
+        }
+        let stacked_layout = if is_stacked {
+            let extents = measurement_context
+                .font_extents()
+                .map_err(|error| error.to_string())?;
+            Some(stacked_line_offsets(
+                extents.ascent(),
+                extents.descent(),
+                STACKED_LINE_GAP * scale,
+                measured_lines.len(),
+            ))
+        } else {
+            None
+        };
+        measured_groups.push((
+            metric,
+            MeasuredText {
+                lines: measured_lines,
+                width,
+                stacked_layout,
+            },
+        ));
     }
     drop(measurement_context);
     drop(measurement_surface);
@@ -339,11 +408,11 @@ fn render_at_height(
     let outer_padding = HORIZONTAL_PADDING * scale;
     let text_widths = measured_groups
         .iter()
-        .map(|(_, _, _, text_width)| *text_width)
+        .map(|(_, text)| text.width)
         .collect::<Vec<_>>();
     let (segment_layouts, segment_width, dropped) = layout_segments(
         outer_padding,
-        GLYPH_SIDE * scale,
+        PROVIDER_SIDE * scale,
         ICON_TEXT_GAP * scale,
         PROVIDER_GROUP_GAP * scale,
         &text_widths,
@@ -370,15 +439,13 @@ fn render_at_height(
     let brand_y = (f64::from(height) - brand_side) / 2.0;
     if measured_groups.is_empty() {
         if let Some(brand) = brand {
-            // The bundled mask already has an approximately 8% transparent border. Cancel that
-            // source padding so the visible art occupies the requested full-height glyph box.
             paint_icon_mask(
                 &context,
                 brand,
                 brand_x,
                 brand_y,
                 brand_side,
-                -GLYPH_INSET,
+                GLYPH_INSET,
                 &foreground_color(),
             )
             .map_err(|error| error.to_string())?;
@@ -387,10 +454,9 @@ fn render_at_height(
                 .map_err(|error| error.to_string())?;
         }
     } else {
-        configure_text(&context, scale);
-        let glyph_side = GLYPH_SIDE * scale;
+        let glyph_side = PROVIDER_SIDE * scale;
         let glyph_y = (f64::from(height) - glyph_side) / 2.0;
-        for (layout, (metric, text, extents, _)) in segment_layouts.iter().zip(&measured_groups) {
+        for (layout, (metric, text)) in segment_layouts.iter().zip(&measured_groups) {
             match decode_icon_mask(&metric.provider_id) {
                 Ok(provider_icon) => paint_icon_mask(
                     &context,
@@ -412,9 +478,26 @@ fn render_at_height(
                 }
             }
 
-            let baseline = (f64::from(height) - extents.height()) / 2.0 - extents.y_bearing();
-            context.move_to(layout.text_x, baseline);
-            context.show_text(text).map_err(|error| error.to_string())?;
+            if let Some((block_height, baseline_offsets)) = &text.stacked_layout {
+                configure_stacked_text(&context, scale);
+                let block_top = (f64::from(height) - block_height) / 2.0;
+                for (line, baseline_offset) in text.lines.iter().zip(baseline_offsets) {
+                    let x = layout.text_x + text.width - line.width;
+                    context.move_to(x, block_top + baseline_offset);
+                    context
+                        .show_text(&line.text)
+                        .map_err(|error| error.to_string())?;
+                }
+            } else {
+                configure_text(&context, scale);
+                for line in &text.lines {
+                    let baseline = (f64::from(height) - line.height) / 2.0 - line.y_bearing;
+                    context.move_to(layout.text_x, baseline);
+                    context
+                        .show_text(&line.text)
+                        .map_err(|error| error.to_string())?;
+                }
+            }
         }
     }
 
@@ -426,6 +509,11 @@ fn render_at_height(
 fn configure_text(context: &Context, scale: f64) {
     context.select_font_face("Sans", FontSlant::Normal, FontWeight::Bold);
     context.set_font_size(FONT_SIZE * scale);
+}
+
+fn configure_stacked_text(context: &Context, scale: f64) {
+    context.select_font_face("Sans", FontSlant::Normal, FontWeight::Bold);
+    context.set_font_size(STACKED_FONT_SIZE * scale);
 }
 
 fn foreground_color() -> gdk::RGBA {
@@ -504,7 +592,7 @@ fn paint_fallback_glyph(
     y: f64,
     side: f64,
 ) -> Result<(), gtk4::cairo::Error> {
-    let radius = side / 2.0;
+    let radius = side * 0.36;
     context.arc(
         x + side / 2.0,
         y + side / 2.0,
@@ -569,30 +657,10 @@ fn sanitize_text(text: String) -> String {
 
 #[cfg(test)]
 mod tests {
-    use ksni::Icon;
-
-    use crate::settings::IconStyle;
-
     use super::{
-        argb32_to_network, bars_layout, fill_geometry, layout_segments, render, FillGeometry,
-        PinnedMetric, SegmentLayout, EDGE_MARGIN, LOGICAL_HEIGHT,
+        argb32_to_network, bars_layout, fill_geometry, layout_segments, stacked_line_offsets,
+        FillGeometry, SegmentLayout,
     };
-
-    fn transparent_row_margins(icon: &Icon) -> (usize, usize) {
-        let row_bytes = icon.width as usize * 4;
-        let transparent_rows = icon
-            .data
-            .chunks_exact(row_bytes)
-            .map(|row| row.chunks_exact(4).all(|pixel| pixel[0] == 0))
-            .collect::<Vec<_>>();
-        let leading = transparent_rows.iter().take_while(|row| **row).count();
-        let trailing = transparent_rows
-            .iter()
-            .rev()
-            .take_while(|row| **row)
-            .count();
-        (leading, trailing)
-    }
 
     #[test]
     fn lays_out_multiple_text_segments() {
@@ -632,38 +700,19 @@ mod tests {
     }
 
     #[test]
-    fn rendered_text_icons_have_at_most_the_configured_edge_margin() {
-        let pinned = [
-            PinnedMetric {
-                provider_id: "claude".to_owned(),
-                provider_display_name: "Claude".to_owned(),
-                values: vec!["42%".to_owned()],
-                fractions: Vec::new(),
-            },
-            PinnedMetric {
-                provider_id: "codex".to_owned(),
-                provider_display_name: "Codex".to_owned(),
-                values: vec!["73%".to_owned()],
-                fractions: Vec::new(),
-            },
-        ];
+    fn computes_tight_stacked_line_offsets() {
+        let (height, offsets) = stacked_line_offsets(9.0, 3.0, -2.0, 2);
 
-        let cases = [
-            ("brand", render(&[], IconStyle::Text)),
-            ("segments", render(&pinned, IconStyle::Text)),
-        ];
-        for (case, icons) in cases {
-            for icon in icons {
-                let margins = transparent_row_margins(&icon);
-                let allowed =
-                    (EDGE_MARGIN * f64::from(icon.height) / LOGICAL_HEIGHT).round() as usize;
-                assert!(
-                    margins.0 <= allowed && margins.1 <= allowed,
-                    "{case} {}px icon had margins {margins:?}, expected at most {allowed}",
-                    icon.height
-                );
-            }
-        }
+        assert_eq!(height, 22.0);
+        assert_eq!(offsets, vec![9.0, 19.0]);
+    }
+
+    #[test]
+    fn clamps_stacked_line_pitch_to_one() {
+        let (height, offsets) = stacked_line_offsets(9.0, 3.0, -20.0, 3);
+
+        assert_eq!(height, 14.0);
+        assert_eq!(offsets, vec![9.0, 10.0, 11.0]);
     }
 
     #[test]
